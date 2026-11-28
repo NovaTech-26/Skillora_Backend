@@ -1,0 +1,6 @@
+{
+  "name": "Skillora",
+  "description": "Career readiness, skill gap analysis, learning roadmaps, and interview practice platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
