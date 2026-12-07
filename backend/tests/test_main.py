@@ -47,9 +47,14 @@ def test_user_registration_and_login():
     assert login_res.status_code == 200
     assert "access_token" in login_res.json()
     assert login_res.json()["token_type"] == "bearer"
+    headers = {"Authorization": f"Bearer {login_res.json()['access_token']}"}
+
+    # Unauthenticated profile request is rejected
+    unauth_res = client.get(f"/api/profile/{user_id}")
+    assert unauth_res.status_code == 401
 
     # Get Profile
-    profile_res = client.get(f"/api/profile/{user_id}")
+    profile_res = client.get(f"/api/profile/{user_id}", headers=headers)
     assert profile_res.status_code == 200
     assert profile_res.json()["user_id"] == user_id
 
@@ -60,7 +65,7 @@ def test_user_registration_and_login():
         "branch": "Computer Science",
         "graduation_year": 2027,
         "skills": "Python, FastAPI, React"
-    })
+    }, headers=headers)
     assert update_res.status_code == 200
     assert update_res.json()["college"] == "MIT"
     assert update_res.json()["skills"] == "Python, FastAPI, React"

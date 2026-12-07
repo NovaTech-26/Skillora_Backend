@@ -215,7 +215,14 @@ export function SkillAnalysisPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm text-[#5C5549] dark:text-[#B5AEA1]">
-                  <p>{skill.recommendation}</p>
+                  <p>
+                    {skill.recommendation}
+                    {skill.evidence ? (
+                      <span className="block mt-1 text-xs text-[#787062] dark:text-[#8C8578]">
+                        Evidence: &ldquo;{skill.evidence}&rdquo;
+                      </span>
+                    ) : null}
+                  </p>
                   {gap > 0 && (
                     <span className="font-mono tabular-nums text-xs text-[#8C5E00] dark:text-[#F5B82E] shrink-0">
                       Gap: −{gap}%

@@ -1,24 +1,35 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { DEFAULT_DEMO_PROFILE, ROLE_CATALOG } from '../data/roleCatalog';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, configureApiAuth } from '../services/apiClient';
+import {
+  createEmptyUserProfile,
+  mapBackendActivity,
+  mapBackendAnalysisToResult,
+  mapBackendProfileToUserProfile,
+  mapBackendRoadmapStep,
+} from '../services/backendMappers';
 import { skilloraApi, skilloraStorage } from '../services/skilloraApi';
+import type {
+  BackendInterviewEvaluation,
+  BackendInterviewPracticeItem,
+  BackendInterviewQuestion,
+  BackendJobRole,
+  BackendJobRoleCreate,
+  BackendProgressSummary,
+  BackendResume,
+  BackendResumeAnalysis,
+  BackendResumeText,
+} from '../types/api';
 import type {
   ActivityItem,
   AnalysisResult,
   AppView,
   AuthSession,
-  InterviewEvaluation,
-  ResumeFileMeta,
   RoadmapStep,
   TargetRole,
   ThemeMode,
   UserProfile,
 } from '../types/skillora';
-import {
-  calculateProfileCompletion,
-  evaluateDemoInterview,
-  generateLearningRoadmap,
-  runLocalDemoAnalysis,
-} from '../utils/careerEngine';
+import { calculateProfileCompletion } from '../utils/careerEngine';
 
 interface SkilloraContextValue {
   theme: ThemeMode;
@@ -28,33 +39,96 @@ interface SkilloraContextValue {
   setAuthMode: (mode: 'signin' | 'signup') => void;
   navigate: (nextView: AppView) => void;
   auth: AuthSession | null;
+  authInitializing: boolean;
+  authNotice: string | null;
+  clearAuthNotice: () => void;
+  workspaceLoading: boolean;
+  workspaceError: string | null;
+  refreshWorkspace: () => Promise<void>;
+
+  // Profile
   profile: UserProfile;
   profileCompletion: number;
-  resume: ResumeFileMeta | null;
+  updateProfile: (nextProfile: UserProfile) => Promise<void>;
+  setTargetRole: (role: TargetRole) => void;
+
+  // Resumes
+  resumes: BackendResume[];
+  selectedResumeId: number | null;
+  setSelectedResumeId: (id: number | null) => void;
+  uploadResumeFile: (file: File, onProgress?: (pct: number) => void) => Promise<BackendResume>;
+  deleteResumeById: (resumeId: number) => Promise<void>;
+  extractResumeText: (resumeId: number) => Promise<BackendResumeText>;
+
+  // Jobs & Job Description
+  jobs: BackendJobRole[];
+  selectedJobId: number | null;
+  setSelectedJobId: (id: number | null) => void;
+  createCustomJob: (payload: BackendJobRoleCreate) => Promise<BackendJobRole>;
   jobDescription: string;
   setJobDescription: (jd: string) => void;
+
+  // Analyses & Skill Gaps
   analyses: AnalysisResult[];
   latestAnalysis: AnalysisResult | null;
+  activeAnalysisId: string | null;
+  selectAnalysisById: (id: string) => Promise<void>;
+  executeAnalysis: (params: {
+    resumeId: number;
+    jobId?: number | null;
+    customJobTitle?: string;
+    customJobDescription?: string;
+  }) => Promise<AnalysisResult>;
+
+  // Learning Roadmap
   roadmapSteps: RoadmapStep[];
   completedStepIds: string[];
   roadmapProgressPct: number;
+  generateRoadmapForSelection: (resumeId: number, jobId: number) => Promise<RoadmapStep[]>;
+  toggleRoadmapStep: (stepId: string) => Promise<void>;
+  updateRoadmapStepStatus: (
+    roadmapId: number,
+    status: 'pending' | 'in_progress' | 'completed'
+  ) => Promise<void>;
+
+  // Interview Practice
+  interviewQuestions: BackendInterviewQuestion[];
+  interviewJobTitle: string;
+  interviewJobId: number | null;
   interviewAnswers: Record<string, string>;
-  interviewEvaluation: InterviewEvaluation | null;
-  activities: ActivityItem[];
-  signInDemo: (email: string, fullName?: string, goToOnboarding?: boolean) => Promise<void>;
-  continueAsDemoUser: () => Promise<void>;
-  signOutDemo: () => void;
-  updateProfile: (nextProfile: UserProfile) => Promise<void>;
-  setTargetRole: (role: TargetRole) => void;
-  uploadResume: (resumeMeta: ResumeFileMeta) => void;
-  removeResume: () => void;
-  executeAnalysis: (params?: { targetRole?: TargetRole; jobDescription?: string }) => Promise<AnalysisResult>;
-  toggleRoadmapStep: (stepId: string) => void;
-  setInterviewAnswer: (questionId: string, answer: string) => void;
-  finishInterview: () => InterviewEvaluation;
+  interviewEvaluations: Record<string, BackendInterviewEvaluation>;
+  interviewHistory: BackendInterviewPracticeItem[];
+  generateInterviewSession: (params: {
+    jobId: number;
+    resumeId?: number;
+    numQuestions?: number;
+    categories?: string[];
+  }) => Promise<void>;
+  setInterviewAnswer: (key: string, answer: string) => void;
+  submitInterviewQuestionAnswer: (params: {
+    questionKey: string;
+    interviewId?: number | null;
+    jobId?: number | null;
+    question: string;
+    answer: string;
+    jobTitle?: string;
+    category?: string;
+    expectedPoints?: string[];
+  }) => Promise<BackendInterviewEvaluation>;
   restartInterview: () => void;
-  selectAnalysisById: (id: string) => void;
-  activeAnalysisId: string | null;
+
+  // Progress & Activities
+  progressSummary: BackendProgressSummary | null;
+  activities: ActivityItem[];
+
+  // Auth Actions
+  registerAccount: (params: {
+    fullName: string;
+    email: string;
+    password: string;
+  }) => Promise<void>;
+  signIn: (params: { email: string; password: string }) => Promise<void>;
+  signOut: () => Promise<void>;
 }
 
 const VALID_VIEWS: AppView[] = [
@@ -71,105 +145,116 @@ const VALID_VIEWS: AppView[] = [
   'profile',
 ];
 
-const DEFAULT_ACTIVITIES: ActivityItem[] = [
-  {
-    id: 'act-seed-1',
-    type: 'profile',
-    title: 'Demo workspace initialized',
-    detail: 'Sample student profile ready for Frontend Developer readiness tracking.',
-    timestamp: new Date(Date.now() - 3600_000 * 2).toISOString(),
-  },
+const PROTECTED_VIEWS: AppView[] = [
+  'onboarding',
+  'dashboard',
+  'analyze',
+  'results',
+  'readiness',
+  'skills',
+  'roadmap',
+  'interview',
+  'profile',
 ];
-
-function createSeedAnalysis(profile: UserProfile): AnalysisResult {
-  const sampleResume: ResumeFileMeta = {
-    id: 'seed-resume-1',
-    name: 'Aarav_Mehta_Resume_2026.pdf',
-    size: 194_560,
-    mimeType: 'application/pdf',
-    extension: 'pdf',
-    uploadedAt: new Date(Date.now() - 3600_000).toISOString(),
-    isSample: true,
-    detectedKeywords: [...profile.skills],
-  };
-  return runLocalDemoAnalysis({
-    profile,
-    resume: sampleResume,
-    jobDescription: ROLE_CATALOG[profile.targetRole].sampleJobDescription,
-    targetRole: profile.targetRole,
-  });
-}
 
 function getInitialView(isAuthenticated: boolean): AppView {
   if (typeof window === 'undefined') return 'landing';
-  const params = new URLSearchParams(window.location.search);
-  if (params.get('autostart') === '1') {
-    return 'dashboard';
-  }
   const hash = window.location.hash.replace(/^#\/?/, '') as AppView;
   if (VALID_VIEWS.includes(hash)) {
     if (hash === 'landing' || hash === 'auth') return hash;
     return isAuthenticated ? hash : 'auth';
   }
-  return 'landing';
+  return isAuthenticated ? 'dashboard' : 'landing';
 }
 
 const SkilloraContext = createContext<SkilloraContextValue | null>(null);
 
 export function SkilloraProvider({ children }: { children: React.ReactNode }) {
   const [theme, setTheme] = useState<ThemeMode>(() => skilloraStorage.getTheme());
-  const [auth, setAuth] = useState<AuthSession | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    const stored = skilloraStorage.getAuth();
-    if (stored) return stored;
-    if (params.get('autostart') === '1') {
-      const autoSession: AuthSession = {
-        isAuthenticated: true,
-        mode: 'demo-local',
-        userName: DEFAULT_DEMO_PROFILE.fullName,
-        email: DEFAULT_DEMO_PROFILE.email,
-        signedInAt: new Date().toISOString(),
-      };
-      skilloraStorage.setAuth(autoSession);
-      return autoSession;
-    }
-    return null;
-  });
-
-  const [view, setView] = useState<AppView>(() => getInitialView(Boolean(auth?.isAuthenticated)));
+  const [auth, setAuth] = useState<AuthSession | null>(() => skilloraStorage.getAuth());
+  const [authInitializing, setAuthInitializing] = useState<boolean>(() =>
+    Boolean(skilloraStorage.getAuth()?.accessToken)
+  );
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [view, setView] = useState<AppView>(() =>
+    getInitialView(Boolean(skilloraStorage.getAuth()?.accessToken))
+  );
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [profile, setProfile] = useState<UserProfile>(() =>
-    skilloraStorage.getProfile(DEFAULT_DEMO_PROFILE)
-  );
-  const [resume, setResume] = useState<ResumeFileMeta | null>(() => skilloraStorage.getResume());
-  const [jobDescription, setJobDescriptionState] = useState<string>(() =>
-    skilloraStorage.getJobDescription()
-  );
-  const [analyses, setAnalyses] = useState<AnalysisResult[]>(() => {
-    const saved = skilloraStorage.getAnalyses();
-    if (saved.length > 0) return saved;
-    const seeded = [createSeedAnalysis(skilloraStorage.getProfile(DEFAULT_DEMO_PROFILE))];
-    skilloraStorage.setAnalyses(seeded);
-    return seeded;
-  });
-  const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(
-    () => analyses[0]?.id ?? null
-  );
-  const [completedStepIds, setCompletedStepIds] = useState<string[]>(() =>
-    skilloraStorage.getCompletedRoadmapSteps()
-  );
-  const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>(() =>
-    skilloraStorage.getInterviewAnswers()
-  );
-  const [interviewEvaluation, setInterviewEvaluation] = useState<InterviewEvaluation | null>(() =>
-    skilloraStorage.getInterviewEvaluation()
-  );
-  const [activities, setActivities] = useState<ActivityItem[]>(() =>
-    skilloraStorage.getActivities(DEFAULT_ACTIVITIES)
-  );
 
-  const isAuthenticatedRef = React.useRef<boolean>(Boolean(auth?.isAuthenticated));
-  isAuthenticatedRef.current = Boolean(auth?.isAuthenticated);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+
+  const [profile, setProfile] = useState<UserProfile>(() => createEmptyUserProfile());
+  const [resumes, setResumes] = useState<BackendResume[]>([]);
+  const [selectedResumeId, setSelectedResumeIdState] = useState<number | null>(null);
+  const [jobs, setJobs] = useState<BackendJobRole[]>([]);
+  const [selectedJobId, setSelectedJobIdState] = useState<number | null>(null);
+  const [jobDescription, setJobDescription] = useState<string>('');
+
+  const [rawAnalyses, setRawAnalyses] = useState<BackendResumeAnalysis[]>([]);
+  const [activeAnalysisId, setActiveAnalysisId] = useState<string | null>(null);
+
+  const [rawRoadmapSteps, setRawRoadmapSteps] = useState<
+    { step: import('../types/api').BackendRoadmapStep; jobTitle?: string }[]
+  >([]);
+
+  const [interviewQuestions, setInterviewQuestions] = useState<BackendInterviewQuestion[]>([]);
+  const [interviewJobTitle, setInterviewJobTitle] = useState<string>('');
+  const [interviewJobId, setInterviewJobId] = useState<number | null>(null);
+  const [interviewAnswers, setInterviewAnswers] = useState<Record<string, string>>({});
+  const [interviewEvaluations, setInterviewEvaluations] = useState<
+    Record<string, BackendInterviewEvaluation>
+  >({});
+  const [interviewHistory, setInterviewHistory] = useState<BackendInterviewPracticeItem[]>([]);
+
+  const [progressSummary, setProgressSummary] = useState<BackendProgressSummary | null>(null);
+
+  const authRef = useRef<AuthSession | null>(auth);
+  authRef.current = auth;
+  const isAuthenticatedRef = useRef<boolean>(Boolean(auth?.isAuthenticated && auth?.accessToken));
+  isAuthenticatedRef.current = Boolean(auth?.isAuthenticated && auth?.accessToken);
+
+  const resetUserState = useCallback(() => {
+    setProfile(createEmptyUserProfile());
+    setResumes([]);
+    setSelectedResumeIdState(null);
+    setJobs([]);
+    setSelectedJobIdState(null);
+    setJobDescription('');
+    setRawAnalyses([]);
+    setActiveAnalysisId(null);
+    setRawRoadmapSteps([]);
+    setInterviewQuestions([]);
+    setInterviewJobTitle('');
+    setInterviewJobId(null);
+    setInterviewAnswers({});
+    setInterviewEvaluations({});
+    setInterviewHistory([]);
+    setProgressSummary(null);
+    setWorkspaceError(null);
+  }, []);
+
+  const handleUnauthorized = useCallback(() => {
+    if (!authRef.current) return;
+    skilloraStorage.setAuth(null);
+    authRef.current = null;
+    isAuthenticatedRef.current = false;
+    setAuth(null);
+    resetUserState();
+    setAuthNotice('Your session has expired. Please sign in again.');
+    setAuthMode('signin');
+    setView('auth');
+    if (typeof window !== 'undefined') {
+      window.location.hash = '#/auth';
+    }
+  }, [resetUserState]);
+
+  useEffect(() => {
+    configureApiAuth({
+      getToken: () => authRef.current?.accessToken ?? null,
+      onUnauthorized: handleUnauthorized,
+    });
+  }, [handleUnauthorized]);
 
   // Sync theme to document root + localStorage
   useEffect(() => {
@@ -182,35 +267,133 @@ export function SkilloraProvider({ children }: { children: React.ReactNode }) {
     skilloraStorage.setTheme(theme);
   }, [theme]);
 
-  // Keep hash synchronized for clean navigation and refresh resilience
+  // Keep hash synchronized and enforce protected views
   useEffect(() => {
-    const handleHashChange = () => {
+    const enforceHash = () => {
       const hash = window.location.hash.replace(/^#\/?/, '') as AppView;
       if (VALID_VIEWS.includes(hash)) {
-        if (hash !== 'landing' && hash !== 'auth' && !isAuthenticatedRef.current) {
+        if (PROTECTED_VIEWS.includes(hash) && !isAuthenticatedRef.current) {
           setView('auth');
+          window.location.hash = '#/auth';
         } else {
           setView(hash);
         }
       }
     };
-    window.addEventListener('hashchange', handleHashChange);
-    return () => window.removeEventListener('hashchange', handleHashChange);
+    enforceHash();
+    window.addEventListener('hashchange', enforceHash);
+    return () => window.removeEventListener('hashchange', enforceHash);
   }, []);
 
-  const pushActivity = useCallback((item: Omit<ActivityItem, 'id' | 'timestamp'>) => {
-    setActivities((prev) => {
-      const next: ActivityItem[] = [
-        {
-          ...item,
-          id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-          timestamp: new Date().toISOString(),
-        },
-        ...prev,
-      ].slice(0, 12);
-      skilloraStorage.setActivities(next);
-      return next;
-    });
+  const refreshWorkspace = useCallback(async () => {
+    if (!authRef.current?.accessToken) return;
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const [user, bp, resumeList, jobList, analysisList, roadmapList, historyList, summary] =
+        await Promise.all([
+          skilloraApi.getMe(),
+          skilloraApi.getProfile(),
+          skilloraApi.listResumes(),
+          skilloraApi.listJobs(),
+          skilloraApi.getAnalysisHistory(),
+          skilloraApi.getRoadmap(),
+          skilloraApi.getInterviewHistory(),
+          skilloraApi.getProgressSummary(),
+        ]);
+
+      const prefs = skilloraStorage.getUserPrefs(user.user_id);
+      const mappedProfile = mapBackendProfileToUserProfile(user, bp, prefs);
+      setProfile(mappedProfile);
+
+      if (authRef.current) {
+        const updatedAuth: AuthSession = {
+          ...authRef.current,
+          userId: user.user_id,
+          userName: user.full_name,
+          email: user.email,
+        };
+        setAuth(updatedAuth);
+        authRef.current = updatedAuth;
+        skilloraStorage.setAuth(updatedAuth);
+      }
+
+      setResumes(resumeList);
+      const preferredResumeId =
+        prefs.selectedResumeId && resumeList.some((r) => r.resume_id === prefs.selectedResumeId)
+          ? prefs.selectedResumeId
+          : resumeList[resumeList.length - 1]?.resume_id ?? null;
+      setSelectedResumeIdState(preferredResumeId);
+
+      setJobs(jobList);
+      const matchingRoleJob =
+        (prefs.selectedJobId && jobList.find((j) => j.job_id === prefs.selectedJobId)) ||
+        jobList.find((j) => j.job_title === mappedProfile.targetRole) ||
+        jobList[0] ||
+        null;
+      setSelectedJobIdState(matchingRoleJob?.job_id ?? null);
+      if (matchingRoleJob) {
+        setJobDescription(matchingRoleJob.job_description);
+      }
+
+      setRawAnalyses(analysisList);
+      setActiveAnalysisId((prev) =>
+        prev && analysisList.some((a) => String(a.analysis_id) === prev)
+          ? prev
+          : analysisList[0]
+            ? String(analysisList[0].analysis_id)
+            : null
+      );
+
+      const jobTitleMap = new Map(jobList.map((j) => [j.job_id, j.job_title]));
+      setRawRoadmapSteps(
+        roadmapList.map((step) => ({
+          step,
+          jobTitle: step.job_id ? jobTitleMap.get(step.job_id) : undefined,
+        }))
+      );
+
+      setInterviewHistory(historyList);
+      setProgressSummary(summary);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        return;
+      }
+      setWorkspaceError(
+        err instanceof Error ? err.message : 'Unable to load workspace data from backend.'
+      );
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  }, []);
+
+  // Hydrate authenticated session on initial mount
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      if (!authRef.current?.accessToken) {
+        setAuthInitializing(false);
+        return;
+      }
+      try {
+        await refreshWorkspace();
+      } finally {
+        if (active) setAuthInitializing(false);
+      }
+    };
+    init();
+    return () => {
+      active = false;
+    };
+  }, [refreshWorkspace]);
+
+  const refreshSummaryOnly = useCallback(async () => {
+    try {
+      const summary = await skilloraApi.getProgressSummary();
+      setProgressSummary(summary);
+    } catch {
+      // Non-blocking secondary refresh
+    }
   }, []);
 
   const toggleTheme = useCallback(() => {
@@ -218,19 +401,8 @@ export function SkilloraProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const navigate = useCallback((nextView: AppView) => {
-    const protectedViews: AppView[] = [
-      'onboarding',
-      'dashboard',
-      'analyze',
-      'results',
-      'readiness',
-      'skills',
-      'roadmap',
-      'interview',
-      'profile',
-    ];
     const target =
-      protectedViews.includes(nextView) && !isAuthenticatedRef.current ? 'auth' : nextView;
+      PROTECTED_VIEWS.includes(nextView) && !isAuthenticatedRef.current ? 'auth' : nextView;
     setView(target);
     if (typeof window !== 'undefined') {
       window.location.hash = `#/${target}`;
@@ -238,148 +410,224 @@ export function SkilloraProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const signInDemo = useCallback(
-    async (email: string, fullName?: string, goToOnboarding = false) => {
-      const session = await skilloraApi.demoSignIn(email, fullName);
+  const clearAuthNotice = useCallback(() => setAuthNotice(null), []);
+
+  const registerAccount = useCallback(
+    async ({ fullName, email, password }: { fullName: string; email: string; password: string }) => {
+      setAuthNotice(null);
+      await skilloraApi.register({
+        full_name: fullName.trim(),
+        email: email.trim(),
+        password,
+      });
+      const tokenResp = await skilloraApi.login({
+        email: email.trim(),
+        password,
+      });
+      const provisionalSession: AuthSession = {
+        isAuthenticated: true,
+        mode: 'api',
+        accessToken: tokenResp.access_token,
+        userId: 0,
+        userName: fullName.trim(),
+        email: email.trim(),
+        signedInAt: new Date().toISOString(),
+      };
+      authRef.current = provisionalSession;
       isAuthenticatedRef.current = true;
-      setAuth(session);
-      setProfile((prev) => {
-        const updated: UserProfile = {
-          ...prev,
-          fullName: fullName?.trim() ? fullName.trim() : prev.fullName || session.userName,
-          email: session.email,
-        };
-        skilloraStorage.setProfile(updated);
-        return updated;
-      });
-      pushActivity({
-        type: 'auth',
-        title: goToOnboarding ? 'Created demo Skillora account' : 'Signed in to demo workspace',
-        detail: `Session active for ${session.email}.`,
-      });
-      const destination: AppView = goToOnboarding ? 'onboarding' : 'dashboard';
-      setView(destination);
-      window.location.hash = `#/${destination}`;
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setAuth(provisionalSession);
+      skilloraStorage.setAuth(provisionalSession);
+
+      await refreshWorkspace();
+      setView('onboarding');
+      if (typeof window !== 'undefined') {
+        window.location.hash = '#/onboarding';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     },
-    [pushActivity]
+    [refreshWorkspace]
   );
 
-  const continueAsDemoUser = useCallback(async () => {
-    await signInDemo(
-      profile.email || DEFAULT_DEMO_PROFILE.email,
-      profile.fullName || DEFAULT_DEMO_PROFILE.fullName,
-      false
-    );
-  }, [profile.email, profile.fullName, signInDemo]);
+  const signIn = useCallback(
+    async ({ email, password }: { email: string; password: string }) => {
+      setAuthNotice(null);
+      const tokenResp = await skilloraApi.login({
+        email: email.trim(),
+        password,
+      });
+      const provisionalSession: AuthSession = {
+        isAuthenticated: true,
+        mode: 'api',
+        accessToken: tokenResp.access_token,
+        userId: 0,
+        userName: email.trim(),
+        email: email.trim(),
+        signedInAt: new Date().toISOString(),
+      };
+      authRef.current = provisionalSession;
+      isAuthenticatedRef.current = true;
+      setAuth(provisionalSession);
+      skilloraStorage.setAuth(provisionalSession);
 
-  const signOutDemo = useCallback(() => {
-    isAuthenticatedRef.current = false;
-    skilloraStorage.setAuth(null);
-    setAuth(null);
-    setView('landing');
-    window.location.hash = '#/landing';
-  }, []);
+      await refreshWorkspace();
+      setView('dashboard');
+      if (typeof window !== 'undefined') {
+        window.location.hash = '#/dashboard';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [refreshWorkspace]
+  );
+
+  const signOut = useCallback(async () => {
+    try {
+      if (authRef.current?.accessToken) {
+        await skilloraApi.logout();
+      }
+    } catch {
+      // Ignore network/401 errors during logout cleanup
+    } finally {
+      skilloraStorage.setAuth(null);
+      authRef.current = null;
+      isAuthenticatedRef.current = false;
+      setAuth(null);
+      setAuthNotice(null);
+      resetUserState();
+      setView('landing');
+      if (typeof window !== 'undefined') {
+        window.location.hash = '#/landing';
+      }
+    }
+  }, [resetUserState]);
 
   const updateProfile = useCallback(
     async (nextProfile: UserProfile) => {
-      const saved = await skilloraApi.saveUserProfile(nextProfile);
-      setProfile(saved);
-      if (auth) {
-        const updatedAuth: AuthSession = {
-          ...auth,
-          userName: saved.fullName,
-          email: saved.email,
-        };
-        setAuth(updatedAuth);
-        skilloraStorage.setAuth(updatedAuth);
-      }
-      pushActivity({
-        type: 'profile',
-        title: 'Updated career profile',
-        detail: `Target role set to ${saved.targetRole} (${saved.skills.length} skills listed).`,
+      const parsedGradYear = nextProfile.graduationYear.trim()
+        ? Number(nextProfile.graduationYear.trim())
+        : null;
+
+      const updated = await skilloraApi.updateProfile({
+        college: nextProfile.college.trim() || null,
+        degree: nextProfile.degree.trim() || null,
+        branch: nextProfile.branch?.trim() || null,
+        graduation_year:
+          parsedGradYear && Number.isFinite(parsedGradYear) ? parsedGradYear : null,
+        skills: nextProfile.skills.join(', ') || null,
       });
+
+      const userId = authRef.current?.userId || updated.user_id;
+      const existingPrefs = skilloraStorage.getUserPrefs(userId);
+      skilloraStorage.setUserPrefs(userId, {
+        ...existingPrefs,
+        targetRole: nextProfile.targetRole,
+        experienceLevel: nextProfile.experienceLevel,
+        careerInterest: nextProfile.careerInterest,
+      });
+
+      setProfile((prev) => ({
+        ...prev,
+        ...nextProfile,
+        userId: updated.user_id,
+        updatedAt: new Date().toISOString(),
+      }));
+      await refreshSummaryOnly();
     },
-    [auth, pushActivity]
+    [refreshSummaryOnly]
   );
 
   const setTargetRole = useCallback(
     (role: TargetRole) => {
-      setProfile((prev) => {
-        if (prev.targetRole === role) return prev;
-        const updated = { ...prev, targetRole: role, updatedAt: new Date().toISOString() };
-        skilloraStorage.setProfile(updated);
-        return updated;
-      });
+      setProfile((prev) => ({ ...prev, targetRole: role }));
+      const matchingJob = jobs.find((j) => j.job_title === role);
+      if (matchingJob) {
+        setSelectedJobIdState(matchingJob.job_id);
+        setJobDescription(matchingJob.job_description);
+      }
+      if (authRef.current?.userId) {
+        const existingPrefs = skilloraStorage.getUserPrefs(authRef.current.userId);
+        skilloraStorage.setUserPrefs(authRef.current.userId, {
+          ...existingPrefs,
+          targetRole: role,
+          selectedJobId: matchingJob?.job_id ?? existingPrefs.selectedJobId,
+        });
+      }
     },
-    []
+    [jobs]
   );
 
-  const uploadResume = useCallback(
-    (resumeMeta: ResumeFileMeta) => {
-      setResume(resumeMeta);
-      skilloraStorage.setResume(resumeMeta);
-      pushActivity({
-        type: 'resume',
-        title: 'Uploaded resume file',
-        detail: `${resumeMeta.name} (${resumeMeta.extension.toUpperCase()}) ready for analysis.`,
-      });
-    },
-    [pushActivity]
-  );
-
-  const removeResume = useCallback(() => {
-    setResume(null);
-    skilloraStorage.setResume(null);
-    pushActivity({
-      type: 'resume',
-      title: 'Removed uploaded resume',
-      detail: 'Resume slot cleared.',
-    });
-  }, [pushActivity]);
-
-  const setJobDescription = useCallback((jd: string) => {
-    setJobDescriptionState(jd);
-    skilloraStorage.setJobDescription(jd);
+  const setSelectedResumeId = useCallback((id: number | null) => {
+    setSelectedResumeIdState(id);
+    if (authRef.current?.userId) {
+      const prefs = skilloraStorage.getUserPrefs(authRef.current.userId);
+      skilloraStorage.setUserPrefs(authRef.current.userId, { ...prefs, selectedResumeId: id });
+    }
   }, []);
 
-  const executeAnalysis = useCallback(
-    async (params?: { targetRole?: TargetRole; jobDescription?: string }) => {
-      const chosenRole = params?.targetRole ?? profile.targetRole;
-      const chosenJd = params?.jobDescription ?? jobDescription;
-      if (!resume) {
-        throw new Error('Please upload a PDF or DOCX resume before starting analysis.');
+  const setSelectedJobId = useCallback(
+    (id: number | null) => {
+      setSelectedJobIdState(id);
+      const found = jobs.find((j) => j.job_id === id);
+      if (found) {
+        setJobDescription(found.job_description);
       }
-      if (chosenJd.trim().length < 40) {
-        throw new Error('Please enter a job description (at least 40 characters).');
+      if (authRef.current?.userId) {
+        const prefs = skilloraStorage.getUserPrefs(authRef.current.userId);
+        skilloraStorage.setUserPrefs(authRef.current.userId, { ...prefs, selectedJobId: id });
       }
+    },
+    [jobs]
+  );
 
-      if (chosenRole !== profile.targetRole) {
-        setTargetRole(chosenRole);
-      }
+  const uploadResumeFile = useCallback(
+    async (file: File, onProgress?: (pct: number) => void): Promise<BackendResume> => {
+      const created = await skilloraApi.uploadResume(file, onProgress);
+      setResumes((prev) => [created, ...prev.filter((r) => r.resume_id !== created.resume_id)]);
+      setSelectedResumeId(created.resume_id);
+      await refreshSummaryOnly();
+      return created;
+    },
+    [refreshSummaryOnly, setSelectedResumeId]
+  );
 
-      const result = await skilloraApi.runCareerAnalysis({
-        profile: { ...profile, targetRole: chosenRole },
-        resume,
-        jobDescription: chosenJd,
-        targetRole: chosenRole,
-      });
-
-      setAnalyses((prev) => {
-        const next = [result, ...prev].slice(0, 10);
-        skilloraStorage.setAnalyses(next);
+  const deleteResumeById = useCallback(
+    async (resumeId: number) => {
+      await skilloraApi.deleteResume(resumeId);
+      setResumes((prev) => {
+        const next = prev.filter((r) => r.resume_id !== resumeId);
+        if (selectedResumeId === resumeId) {
+          setSelectedResumeId(next[0]?.resume_id ?? null);
+        }
         return next;
       });
-      setActiveAnalysisId(result.id);
-      pushActivity({
-        type: 'analysis',
-        title: `Completed ${chosenRole} analysis`,
-        detail: `Overall readiness: ${result.overallReadinessScore}% · Match: ${result.resumeJobMatchScore}% (Demo mode).`,
-      });
-      return result;
+      setRawAnalyses((prev) => prev.filter((a) => a.resume_id !== resumeId));
+      await refreshSummaryOnly();
     },
-    [jobDescription, profile, pushActivity, resume, setTargetRole]
+    [refreshSummaryOnly, selectedResumeId, setSelectedResumeId]
   );
+
+  const extractResumeText = useCallback((resumeId: number) => {
+    return skilloraApi.getResumeText(resumeId);
+  }, []);
+
+  const createCustomJob = useCallback(async (payload: BackendJobRoleCreate) => {
+    const created = await skilloraApi.createJob(payload);
+    setJobs((prev) => {
+      const exists = prev.some((j) => j.job_id === created.job_id);
+      return exists ? prev : [...prev, created];
+    });
+    setSelectedJobIdState(created.job_id);
+    setJobDescription(created.job_description);
+    return created;
+  }, []);
+
+  const profileCompletion = useMemo(() => calculateProfileCompletion(profile), [profile]);
+
+  const analyses = useMemo(() => {
+    const jobMap = new Map(jobs.map((j) => [j.job_id, j]));
+    return rawAnalyses.map((a) =>
+      mapBackendAnalysisToResult(a, profileCompletion, jobMap.get(a.job_id) ?? null)
+    );
+  }, [jobs, profileCompletion, rawAnalyses]);
 
   const latestAnalysis = useMemo(() => {
     if (analyses.length === 0) return null;
@@ -389,82 +637,203 @@ export function SkilloraProvider({ children }: { children: React.ReactNode }) {
     return analyses[0];
   }, [activeAnalysisId, analyses]);
 
-  const selectAnalysisById = useCallback((id: string) => {
+  const selectAnalysisById = useCallback(async (id: string) => {
     setActiveAnalysisId(id);
+    const numId = Number(id);
+    if (!Number.isFinite(numId)) return;
+    try {
+      const detail = await skilloraApi.getAnalysisDetail(numId);
+      setRawAnalyses((prev) =>
+        prev.map((item) => (item.analysis_id === detail.analysis_id ? detail : item))
+      );
+    } catch {
+      // Fallback to existing summary entry if detail fetch fails
+    }
   }, []);
 
-  const roadmapSteps = useMemo(() => {
-    const analysisForRole =
-      latestAnalysis && latestAnalysis.targetRole === profile.targetRole
-        ? latestAnalysis
-        : null;
-    return generateLearningRoadmap(profile.targetRole, analysisForRole);
-  }, [latestAnalysis, profile.targetRole]);
+  const executeAnalysis = useCallback(
+    async ({
+      resumeId,
+      jobId,
+      customJobTitle,
+      customJobDescription,
+    }: {
+      resumeId: number;
+      jobId?: number | null;
+      customJobTitle?: string;
+      customJobDescription?: string;
+    }): Promise<AnalysisResult> => {
+      let targetJobId = jobId ?? selectedJobId;
+      const selectedJob = jobs.find((j) => j.job_id === targetJobId);
+      const trimmedCustomJd = (customJobDescription ?? '').trim();
 
-  const toggleRoadmapStep = useCallback(
-    (stepId: string) => {
-      const step = roadmapSteps.find((s) => s.id === stepId);
-      setCompletedStepIds((prev) => {
-        const exists = prev.includes(stepId);
-        const next = exists ? prev.filter((id) => id !== stepId) : [...prev, stepId];
-        skilloraStorage.setCompletedRoadmapSteps(next);
-        if (step) {
-          pushActivity({
-            type: 'roadmap',
-            title: exists ? `Reopened roadmap step` : `Completed roadmap step`,
-            detail: `${step.title} (${step.skill}).`,
-          });
-        }
-        return next;
-      });
+      if (
+        trimmedCustomJd &&
+        (!selectedJob || trimmedCustomJd !== selectedJob.job_description.trim())
+      ) {
+        const createdJob = await createCustomJob({
+          job_title: (customJobTitle || selectedJob?.job_title || profile.targetRole).trim(),
+          company: 'Custom Target',
+          job_description: trimmedCustomJd,
+        });
+        targetJobId = createdJob.job_id;
+      }
+
+      if (!targetJobId) {
+        throw new Error('Please select a target job role before running analysis.');
+      }
+
+      const analysisResponse = await skilloraApi.runReadinessAnalysis(resumeId, targetJobId);
+      setRawAnalyses((prev) => [
+        analysisResponse,
+        ...prev.filter((a) => a.analysis_id !== analysisResponse.analysis_id),
+      ]);
+      setActiveAnalysisId(String(analysisResponse.analysis_id));
+      await refreshSummaryOnly();
+
+      const resolvedJob =
+        jobs.find((j) => j.job_id === targetJobId) ?? selectedJob ?? null;
+      return mapBackendAnalysisToResult(analysisResponse, profileCompletion, resolvedJob);
     },
-    [pushActivity, roadmapSteps]
+    [createCustomJob, jobs, profile.targetRole, profileCompletion, refreshSummaryOnly, selectedJobId]
+  );
+
+  const roadmapSteps = useMemo(() => {
+    return rawRoadmapSteps.map(({ step, jobTitle }) => mapBackendRoadmapStep(step, jobTitle));
+  }, [rawRoadmapSteps]);
+
+  const completedStepIds = useMemo(
+    () => roadmapSteps.filter((s) => s.status === 'completed').map((s) => s.id),
+    [roadmapSteps]
   );
 
   const roadmapProgressPct = useMemo(() => {
     if (roadmapSteps.length === 0) return 0;
-    const completedForCurrentRole = roadmapSteps.filter((s) =>
-      completedStepIds.includes(s.id)
-    ).length;
-    return Math.round((completedForCurrentRole / roadmapSteps.length) * 100);
-  }, [completedStepIds, roadmapSteps]);
+    return Math.round((completedStepIds.length / roadmapSteps.length) * 100);
+  }, [completedStepIds.length, roadmapSteps.length]);
 
-  const setInterviewAnswer = useCallback((questionId: string, answer: string) => {
-    setInterviewAnswers((prev) => {
-      const next = { ...prev, [questionId]: answer };
-      skilloraStorage.setInterviewAnswers(next);
-      return next;
-    });
+  const generateRoadmapForSelection = useCallback(
+    async (resumeId: number, jobId: number) => {
+      const steps = await skilloraApi.generateRoadmap(resumeId, jobId);
+      const jobTitle = jobs.find((j) => j.job_id === jobId)?.job_title;
+      setRawRoadmapSteps((prev) => {
+        const otherJobs = prev.filter((item) => item.step.job_id !== jobId);
+        const nextForJob = steps.map((step) => ({ step, jobTitle }));
+        return [...nextForJob, ...otherJobs];
+      });
+      await refreshSummaryOnly();
+      return steps.map((step) => mapBackendRoadmapStep(step, jobTitle));
+    },
+    [jobs, refreshSummaryOnly]
+  );
+
+  const updateRoadmapStepStatus = useCallback(
+    async (roadmapId: number, status: 'pending' | 'in_progress' | 'completed') => {
+      const updated = await skilloraApi.updateRoadmapStep(roadmapId, status);
+      setRawRoadmapSteps((prev) =>
+        prev.map((item) =>
+          item.step.roadmap_id === roadmapId ? { ...item, step: updated } : item
+        )
+      );
+      await refreshSummaryOnly();
+    },
+    [refreshSummaryOnly]
+  );
+
+  const toggleRoadmapStep = useCallback(
+    async (stepId: string) => {
+      const existing = rawRoadmapSteps.find((item) => String(item.step.roadmap_id) === stepId);
+      if (!existing) return;
+      const nextStatus = existing.step.status === 'completed' ? 'pending' : 'completed';
+      await updateRoadmapStepStatus(existing.step.roadmap_id, nextStatus);
+    },
+    [rawRoadmapSteps, updateRoadmapStepStatus]
+  );
+
+  const generateInterviewSession = useCallback(
+    async ({
+      jobId,
+      resumeId,
+      numQuestions = 5,
+      categories,
+    }: {
+      jobId: number;
+      resumeId?: number;
+      numQuestions?: number;
+      categories?: string[];
+    }) => {
+      const resp = await skilloraApi.generateInterviewQuestions({
+        job_id: jobId,
+        resume_id: resumeId,
+        num_questions: numQuestions,
+        categories,
+      });
+      setInterviewQuestions(resp.questions);
+      setInterviewJobTitle(resp.job_title);
+      setInterviewJobId(resp.job_id ?? jobId);
+      setInterviewAnswers({});
+      setInterviewEvaluations({});
+      const historyList = await skilloraApi.getInterviewHistory();
+      setInterviewHistory(historyList);
+    },
+    []
+  );
+
+  const setInterviewAnswer = useCallback((key: string, answer: string) => {
+    setInterviewAnswers((prev) => ({ ...prev, [key]: answer }));
   }, []);
 
-  const finishInterview = useCallback(() => {
-    const questions = ROLE_CATALOG[profile.targetRole].interviewQuestions;
-    const evaluation = evaluateDemoInterview(profile.targetRole, questions, interviewAnswers);
-    setInterviewEvaluation(evaluation);
-    skilloraStorage.setInterviewEvaluation(evaluation);
-    pushActivity({
-      type: 'interview',
-      title: `Finished ${profile.targetRole} mock interview`,
-      detail: `Answered ${evaluation.answeredCount}/${evaluation.totalQuestions} questions · Demo rubric score ${evaluation.overallScore}%.`,
-    });
-    return evaluation;
-  }, [interviewAnswers, profile.targetRole, pushActivity]);
+  const submitInterviewQuestionAnswer = useCallback(
+    async ({
+      questionKey,
+      interviewId,
+      jobId,
+      question,
+      answer,
+      jobTitle,
+      category,
+      expectedPoints,
+    }: {
+      questionKey: string;
+      interviewId?: number | null;
+      jobId?: number | null;
+      question: string;
+      answer: string;
+      jobTitle?: string;
+      category?: string;
+      expectedPoints?: string[];
+    }) => {
+      const evalResp = await skilloraApi.submitInterviewAnswer({
+        interview_id: interviewId,
+        job_id: jobId,
+        question,
+        answer,
+        job_title: jobTitle,
+        category,
+        expected_points: expectedPoints,
+      });
+      setInterviewEvaluations((prev) => ({ ...prev, [questionKey]: evalResp }));
+      const [historyList] = await Promise.all([
+        skilloraApi.getInterviewHistory(),
+        refreshSummaryOnly(),
+      ]);
+      setInterviewHistory(historyList);
+      return evalResp;
+    },
+    [refreshSummaryOnly]
+  );
 
   const restartInterview = useCallback(() => {
-    const questions = ROLE_CATALOG[profile.targetRole].interviewQuestions;
-    setInterviewAnswers((prev) => {
-      const next = { ...prev };
-      for (const q of questions) {
-        delete next[q.id];
-      }
-      skilloraStorage.setInterviewAnswers(next);
-      return next;
-    });
-    setInterviewEvaluation(null);
-    skilloraStorage.setInterviewEvaluation(null);
-  }, [profile.targetRole]);
+    setInterviewQuestions([]);
+    setInterviewJobTitle('');
+    setInterviewJobId(null);
+    setInterviewAnswers({});
+    setInterviewEvaluations({});
+  }, []);
 
-  const profileCompletion = useMemo(() => calculateProfileCompletion(profile), [profile]);
+  const activities = useMemo(() => {
+    return (progressSummary?.recent_activities ?? []).map(mapBackendActivity);
+  }, [progressSummary]);
 
   const value: SkilloraContextValue = {
     theme,
@@ -474,33 +843,54 @@ export function SkilloraProvider({ children }: { children: React.ReactNode }) {
     setAuthMode,
     navigate,
     auth,
+    authInitializing,
+    authNotice,
+    clearAuthNotice,
+    workspaceLoading,
+    workspaceError,
+    refreshWorkspace,
     profile,
     profileCompletion,
-    resume,
+    updateProfile,
+    setTargetRole,
+    resumes,
+    selectedResumeId,
+    setSelectedResumeId,
+    uploadResumeFile,
+    deleteResumeById,
+    extractResumeText,
+    jobs,
+    selectedJobId,
+    setSelectedJobId,
+    createCustomJob,
     jobDescription,
     setJobDescription,
     analyses,
     latestAnalysis,
+    activeAnalysisId,
+    selectAnalysisById,
+    executeAnalysis,
     roadmapSteps,
     completedStepIds,
     roadmapProgressPct,
-    interviewAnswers,
-    interviewEvaluation,
-    activities,
-    signInDemo,
-    continueAsDemoUser,
-    signOutDemo,
-    updateProfile,
-    setTargetRole,
-    uploadResume,
-    removeResume,
-    executeAnalysis,
+    generateRoadmapForSelection,
     toggleRoadmapStep,
+    updateRoadmapStepStatus,
+    interviewQuestions,
+    interviewJobTitle,
+    interviewJobId,
+    interviewAnswers,
+    interviewEvaluations,
+    interviewHistory,
+    generateInterviewSession,
     setInterviewAnswer,
-    finishInterview,
+    submitInterviewQuestionAnswer,
     restartInterview,
-    selectAnalysisById,
-    activeAnalysisId,
+    progressSummary,
+    activities,
+    registerAccount,
+    signIn,
+    signOut,
   };
 
   return <SkilloraContext.Provider value={value}>{children}</SkilloraContext.Provider>;

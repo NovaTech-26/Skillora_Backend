@@ -3,56 +3,82 @@ import { RadialScoreGauge } from '../components/RadialScoreGauge';
 import { useSkillora } from '../context/SkilloraContext';
 
 export function ReadinessScorePage() {
-  const { latestAnalysis, profile, profileCompletion, resume, navigate } = useSkillora();
+  const { latestAnalysis, profile, profileCompletion, resumes, navigate } = useSkillora();
 
-  const overallScore = latestAnalysis?.overallReadinessScore ?? Math.round(profileCompletion * 0.6);
-  const skillScore = latestAnalysis?.skillReadinessScore ?? 55;
-  const resumeScore = latestAnalysis?.resumeReadinessScore ?? (resume ? 72 : 30);
-  const profileScore = latestAnalysis?.profileReadinessScore ?? profileCompletion;
+  if (!latestAnalysis) {
+    return (
+      <div className="rounded-xl border border-[#E4DDD0] dark:border-[#29241D] bg-[#FFFFFF] dark:bg-[#14120F] p-10 text-center space-y-4">
+        <h1 className="font-display text-2xl font-bold text-[#171512] dark:text-[#F7F4ED]">
+          No career readiness score yet
+        </h1>
+        <p className="text-sm text-[#5C5549] dark:text-[#B5AEA1] max-w-md mx-auto">
+          Upload a resume and run an AI analysis against a job role to calculate your career readiness score.
+        </p>
+        <button
+          type="button"
+          onClick={() => navigate('analyze')}
+          className="inline-flex items-center gap-2 h-11 px-5 rounded-lg bg-[#F5B82E] hover:bg-[#E5A71D] text-[#0C0B09] text-sm font-semibold cursor-pointer"
+        >
+          <span>Run AI Analysis</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+    );
+  }
 
-  const pillars = [
-    {
-      title: 'Skill Readiness',
-      weight: '50% weight',
-      score: skillScore,
-      summary: latestAnalysis
-        ? `${latestAnalysis.matchedSkills.length} matched, ${latestAnalysis.partiallyMatchedSkills.length} partial, and ${latestAnalysis.missingSkills.length} missing skills for ${latestAnalysis.targetRole}.`
-        : 'Add core role skills and run a career analysis to benchmark your stack.',
-      actionLabel: 'Open Skill Analysis',
-      actionView: 'skills' as const,
-    },
-    {
-      title: 'Resume Readiness',
-      weight: '25% weight',
-      score: resumeScore,
-      summary: resume
-        ? `Active resume "${resume.name}" validated (${resume.extension.toUpperCase()}) with keyword alignment checks.`
-        : 'No resume uploaded yet. Upload a PDF or DOCX file to increase resume readiness.',
-      actionLabel: resume ? 'Re-run Resume Analysis' : 'Upload Resume',
-      actionView: 'analyze' as const,
-    },
-    {
-      title: 'Profile Readiness',
-      weight: '25% weight',
-      score: profileScore,
-      summary: `${profileCompletion}% profile fields completed (${profile.skills.length} skills listed for ${profile.targetRole}).`,
-      actionLabel: 'Edit Profile',
-      actionView: 'profile' as const,
-    },
-  ];
+  const overallScore = latestAnalysis.overallReadinessScore;
+  const pillars =
+    latestAnalysis.components && latestAnalysis.components.length > 0
+      ? latestAnalysis.components.map((comp) => ({
+          title: comp.name,
+          weight: `${Math.round(comp.weight * 100)}% weight`,
+          score: Math.round(comp.score),
+          summary: comp.explanation,
+          actionLabel:
+            comp.name.toLowerCase().includes('skill') ? 'Open Skill Analysis' : 'Update Resume & JD',
+          actionView: (comp.name.toLowerCase().includes('skill') ? 'skills' : 'analyze') as
+            | 'skills'
+            | 'analyze',
+        }))
+      : [
+          {
+            title: 'Skill Readiness',
+            weight: 'Technical & Soft Skills',
+            score: latestAnalysis.skillReadinessScore,
+            summary: `${latestAnalysis.matchedSkills.length} matched, ${latestAnalysis.partiallyMatchedSkills.length} partial, and ${latestAnalysis.missingSkills.length} missing skills for ${latestAnalysis.targetRole}.`,
+            actionLabel: 'Open Skill Analysis',
+            actionView: 'skills' as const,
+          },
+          {
+            title: 'Experience & Qualifications',
+            weight: 'Resume Evidence',
+            score: latestAnalysis.resumeReadinessScore,
+            summary: `Evaluated from ${latestAnalysis.resumeName} (${resumes.length} resume${resumes.length === 1 ? '' : 's'} uploaded).`,
+            actionLabel: 'Re-run Analysis',
+            actionView: 'analyze' as const,
+          },
+          {
+            title: 'Profile Completeness',
+            weight: 'Student Profile',
+            score: profileCompletion,
+            summary: `${profileCompletion}% profile fields completed (${profile.skills.length} skills listed).`,
+            actionLabel: 'Edit Profile',
+            actionView: 'profile' as const,
+          },
+        ];
 
   return (
     <div className="space-y-8">
       <div className="pb-6 border-b border-[#E4DDD0] dark:border-[#29241D]">
         <p className="text-xs font-semibold text-[#8C5E00] dark:text-[#F5B82E]">
-          Readiness Score Breakdown · {profile.targetRole}
+          Readiness Score Breakdown · {latestAnalysis.targetRole}
         </p>
         <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight mt-1 text-[#171512] dark:text-[#F7F4ED]">
           Career Readiness Score
         </h1>
         <p className="mt-1.5 text-sm text-[#5C5549] dark:text-[#B5AEA1] max-w-2xl">
-          Your overall score combines three weighted pillars: Skill Readiness, Resume Readiness,
-          and Profile Completeness.
+          Weighted evaluation computed from your extracted resume skills, experience, qualifications,
+          and job requirements.
         </p>
       </div>
 
@@ -62,7 +88,7 @@ export function ReadinessScorePage() {
           <RadialScoreGauge
             score={overallScore}
             label="Overall Readiness Score"
-            sublabel={latestAnalysis?.targetRole ?? profile.targetRole}
+            sublabel={latestAnalysis.targetRole}
             size={196}
             strokeWidth={12}
           />
@@ -71,7 +97,7 @@ export function ReadinessScorePage() {
               ? 'Strong alignment with target role requirements. Focus on interview fluency and quantifying resume impact.'
               : overallScore >= 60
                 ? 'Solid foundation established. Closing your top 2–3 skill gaps will meaningfully improve application readiness.'
-                : 'Early preparation stage. Complete your profile, upload a tailored resume, and start Milestone 1 of your roadmap.'}
+                : 'Early preparation stage. Address missing required skills through the learning roadmap and add concrete project evidence.'}
           </p>
         </div>
 
@@ -122,18 +148,18 @@ export function ReadinessScorePage() {
       <section className="rounded-xl border border-[#E4DDD0] dark:border-[#29241D] bg-[#FFFFFF] dark:bg-[#14120F] p-6 sm:p-8 space-y-5">
         <div>
           <h2 className="font-display text-lg font-bold text-[#171512] dark:text-[#F7F4ED]">
-            Areas Requiring Improvement & Recommended Actions
+            Areas Requiring Improvement &amp; Recommended Actions
           </h2>
           <p className="text-xs text-[#787062] dark:text-[#8C8578] mt-1">
-            Concrete steps prioritized to lift your readiness score fastest.
+            Prioritized insights generated from your persisted analysis.
           </p>
         </div>
 
         <ul className="divide-y divide-[#E4DDD0] dark:divide-[#29241D]">
-          {(latestAnalysis?.areasToImprove ?? [
-            'Upload a current resume and run an analysis against a real job description.',
-            'Add at least 5 technical or domain skills in your profile.',
-          ]).map((item, idx) => (
+          {(latestAnalysis.recommendedNextSteps.length > 0
+            ? latestAnalysis.recommendedNextSteps
+            : latestAnalysis.areasToImprove
+          ).map((item, idx) => (
             <li key={item} className="py-3.5 flex items-start gap-3 text-sm text-[#5C5549] dark:text-[#B5AEA1]">
               <span className="font-mono tabular-nums text-xs font-semibold text-[#8C5E00] dark:text-[#F5B82E] mt-0.5 shrink-0">
                 0{idx + 1}.
@@ -158,7 +184,7 @@ export function ReadinessScorePage() {
             className="inline-flex items-center gap-2 h-11 px-5 rounded-lg border border-[#E4DDD0] dark:border-[#29241D] hover:border-[#D99B0E] dark:hover:border-[#F5B82E] text-sm font-semibold cursor-pointer"
           >
             <FileSearch className="h-4 w-4" aria-hidden="true" />
-            <span>Update Resume & JD</span>
+            <span>Update Resume &amp; JD</span>
           </button>
           <button
             type="button"

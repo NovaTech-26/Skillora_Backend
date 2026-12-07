@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Info, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, Loader2 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useSkillora } from '../context/SkilloraContext';
@@ -7,7 +7,15 @@ import type { ValidationErrors } from '../types/skillora';
 import { validateSignInInput, validateSignUpInput } from '../utils/careerEngine';
 
 export function AuthPage() {
-  const { authMode, setAuthMode, navigate, signInDemo, continueAsDemoUser } = useSkillora();
+  const {
+    authMode,
+    setAuthMode,
+    navigate,
+    registerAccount,
+    signIn,
+    authNotice,
+    clearAuthNotice,
+  } = useSkillora();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -17,18 +25,23 @@ export function AuthPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errors, setErrors] = useState<ValidationErrors>({});
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   const switchMode = (next: 'signin' | 'signup') => {
     setAuthMode(next);
     setErrors({});
+    setSubmitError(null);
     setSuccessMessage(null);
+    clearAuthNotice();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSuccessMessage(null);
+    setSubmitError(null);
+    clearAuthNotice();
 
     if (authMode === 'signup') {
       const nextErrors = validateSignUpInput({
@@ -40,10 +53,16 @@ export function AuthPage() {
       setErrors(nextErrors);
       if (Object.keys(nextErrors).length > 0) return;
 
-      setSubmitting(true);
-      setSuccessMessage('Demo account created. Preparing your profile onboarding…');
-      await signInDemo(email, fullName, true);
-      setSubmitting(false);
+      try {
+        setSubmitting(true);
+        setSuccessMessage('Creating your Skillora account…');
+        await registerAccount({ email, fullName, password });
+      } catch (err) {
+        setSuccessMessage(null);
+        setSubmitError(err instanceof Error ? err.message : 'Registration failed.');
+      } finally {
+        setSubmitting(false);
+      }
       return;
     }
 
@@ -51,18 +70,16 @@ export function AuthPage() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    setSubmitting(true);
-    setSuccessMessage('Signed in to your local Skillora demo session. Redirecting…');
-    await signInDemo(email, undefined, false);
-    setSubmitting(false);
-  };
-
-  const handleQuickDemo = async () => {
-    setErrors({});
-    setSubmitting(true);
-    setSuccessMessage('Loading sample student profile…');
-    await continueAsDemoUser();
-    setSubmitting(false);
+    try {
+      setSubmitting(true);
+      setSuccessMessage('Signing in to Skillora…');
+      await signIn({ email, password });
+    } catch (err) {
+      setSuccessMessage(null);
+      setSubmitError(err instanceof Error ? err.message : 'Unable to sign in.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const inputClasses = (hasError?: boolean) =>
@@ -71,6 +88,8 @@ export function AuthPage() {
         ? 'border-[#DC2626] focus:ring-[#DC2626]/30'
         : 'border-[#E4DDD0] dark:border-[#29241D] focus:border-[#D99B0E] dark:focus:border-[#F5B82E] focus:ring-[#F5B82E]/25'
     }`;
+
+  const activeError = submitError || authNotice;
 
   return (
     <div className="min-h-screen bg-[#FAF8F3] dark:bg-[#0C0B09] text-[#171512] dark:text-[#F7F4ED] flex flex-col">
@@ -134,21 +153,22 @@ export function AuthPage() {
               </h1>
               <p className="mt-1.5 text-sm text-[#5C5549] dark:text-[#B5AEA1]">
                 {authMode === 'signup'
-                  ? 'Set up your student or early-career profile and benchmark your target role.'
-                  : 'Access your saved readiness score, learning roadmap, and interview practice.'}
+                  ? 'Set up your student profile and run AI-powered career readiness analysis.'
+                  : 'Access your saved resumes, readiness scores, learning roadmap, and interview sessions.'}
               </p>
             </div>
 
-            {/* Honest Frontend Demo Notice */}
-            <div className="mb-6 rounded-lg border border-[#E4DDD0] dark:border-[#29241D] bg-[#FAF8F3] dark:bg-[#1B1813] px-3.5 py-3 flex items-start gap-2.5 text-xs text-[#5C5549] dark:text-[#B5AEA1]">
-              <Info className="h-4 w-4 text-[#8C5E00] dark:text-[#F5B82E] shrink-0 mt-0.5" aria-hidden="true" />
-              <span>
-                <strong className="text-[#171512] dark:text-[#F7F4ED]">Frontend Demo Flow:</strong>{' '}
-                Authentication is simulated locally in your browser without a live backend server.
-              </span>
-            </div>
+            {activeError && (
+              <div
+                role="alert"
+                className="mb-5 rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3.5 py-3 flex items-start gap-2.5 text-xs font-medium text-[#DC2626] dark:text-[#F87171]"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{activeError}</span>
+              </div>
+            )}
 
-            {successMessage && (
+            {successMessage && !activeError && (
               <div
                 role="status"
                 className="mb-5 rounded-lg border border-[#16A34A]/40 bg-[#16A34A]/10 px-3.5 py-3 flex items-center gap-2.5 text-xs font-medium text-[#15803D] dark:text-[#4ADE80]"
@@ -173,7 +193,7 @@ export function AuthPage() {
                     autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
-                    placeholder="e.g. Aarav Mehta"
+                    placeholder="e.g. Priya Nair"
                     className={inputClasses(Boolean(errors.fullName))}
                   />
                   {errors.fullName && (
@@ -295,23 +315,12 @@ export function AuthPage() {
                   </>
                 ) : (
                   <>
-                    <span>{authMode === 'signup' ? 'Create Demo Account' : 'Sign In'}</span>
+                    <span>{authMode === 'signup' ? 'Create Account' : 'Sign In'}</span>
                     <ArrowRight className="h-4 w-4" aria-hidden="true" />
                   </>
                 )}
               </button>
             </form>
-
-            <div className="mt-6 pt-5 border-t border-[#E4DDD0] dark:border-[#29241D]">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={handleQuickDemo}
-                className="w-full h-11 rounded-lg border border-[#E4DDD0] dark:border-[#29241D] hover:border-[#D99B0E] dark:hover:border-[#F5B82E]/60 text-sm font-medium text-[#171512] dark:text-[#F7F4ED] transition-colors cursor-pointer disabled:opacity-60"
-              >
-                Continue with Sample Student Profile
-              </button>
-            </div>
           </div>
         </div>
       </main>

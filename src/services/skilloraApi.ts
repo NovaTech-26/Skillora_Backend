@@ -1,33 +1,42 @@
 import type {
-  ActivityItem,
-  AnalysisResult,
-  AuthSession,
-  InterviewEvaluation,
-  ResumeFileMeta,
-  TargetRole,
-  ThemeMode,
-  UserProfile,
-} from '../types/skillora';
-import { runLocalDemoAnalysis } from '../utils/careerEngine';
-
-/**
- * Frontend API-ready persistence & service layer.
- * Currently backed by localStorage demo persistence; swap these async methods
- * for real fetch() calls once a backend API is provisioned.
- */
+  BackendInterviewEvaluation,
+  BackendInterviewPracticeItem,
+  BackendInterviewQuestionsResponse,
+  BackendJobRole,
+  BackendJobRoleCreate,
+  BackendProfile,
+  BackendProfileUpdate,
+  BackendProgressActivity,
+  BackendProgressSummary,
+  BackendResume,
+  BackendResumeAnalysis,
+  BackendResumeText,
+  BackendRoadmapStep,
+  BackendSkillGapItem,
+  BackendToken,
+  BackendUser,
+} from '../types/api';
+import type { AuthSession, ThemeMode } from '../types/skillora';
+import {
+  AI_REQUEST_TIMEOUT_MS,
+  apiRequest,
+  requestWithLimitedRetry,
+  uploadFormDataWithProgress,
+} from './apiClient';
 
 const STORAGE_KEYS = {
   theme: 'skillora_theme',
-  auth: 'skillora_demo_auth',
-  profile: 'skillora_demo_profile',
-  resume: 'skillora_demo_resume',
-  jobDescription: 'skillora_demo_jd',
-  analyses: 'skillora_demo_analyses',
-  completedSteps: 'skillora_demo_roadmap_completed',
-  interviewAnswers: 'skillora_demo_interview_answers',
-  interviewEvaluation: 'skillora_demo_interview_eval',
-  activities: 'skillora_demo_activities',
+  auth: 'skillora_auth_session',
+  uiPrefsPrefix: 'skillora_ui_prefs_',
 } as const;
+
+export interface UserUiPreferences {
+  targetRole?: string;
+  experienceLevel?: string;
+  careerInterest?: string;
+  selectedResumeId?: number | null;
+  selectedJobId?: number | null;
+}
 
 function safeRead<T>(key: string, fallback: T): T {
   try {
@@ -43,12 +52,16 @@ function safeWrite<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore quota errors in private browsing modes
+    // Ignore storage quota errors in private browsing modes
   }
 }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function safeRemove(key: string): void {
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore
+  }
 }
 
 export const skilloraStorage = {
@@ -72,118 +85,209 @@ export const skilloraStorage = {
   },
   setAuth(session: AuthSession | null): void {
     if (!session) {
-      try {
-        window.localStorage.removeItem(STORAGE_KEYS.auth);
-      } catch {
-        // ignore
-      }
+      safeRemove(STORAGE_KEYS.auth);
       return;
     }
     safeWrite(STORAGE_KEYS.auth, session);
   },
-  getProfile(fallback: UserProfile): UserProfile {
-    return safeRead<UserProfile>(STORAGE_KEYS.profile, fallback);
+  getUserPrefs(userId: number): UserUiPreferences {
+    return safeRead<UserUiPreferences>(`${STORAGE_KEYS.uiPrefsPrefix}${userId}`, {});
   },
-  setProfile(profile: UserProfile): void {
-    safeWrite(STORAGE_KEYS.profile, profile);
-  },
-  getResume(): ResumeFileMeta | null {
-    return safeRead<ResumeFileMeta | null>(STORAGE_KEYS.resume, null);
-  },
-  setResume(resume: ResumeFileMeta | null): void {
-    if (!resume) {
-      try {
-        window.localStorage.removeItem(STORAGE_KEYS.resume);
-      } catch {
-        // ignore
-      }
-      return;
-    }
-    safeWrite(STORAGE_KEYS.resume, resume);
-  },
-  getJobDescription(): string {
-    return safeRead<string>(STORAGE_KEYS.jobDescription, '');
-  },
-  setJobDescription(jd: string): void {
-    safeWrite(STORAGE_KEYS.jobDescription, jd);
-  },
-  getAnalyses(): AnalysisResult[] {
-    return safeRead<AnalysisResult[]>(STORAGE_KEYS.analyses, []);
-  },
-  setAnalyses(list: AnalysisResult[]): void {
-    safeWrite(STORAGE_KEYS.analyses, list);
-  },
-  getCompletedRoadmapSteps(): string[] {
-    return safeRead<string[]>(STORAGE_KEYS.completedSteps, []);
-  },
-  setCompletedRoadmapSteps(stepIds: string[]): void {
-    safeWrite(STORAGE_KEYS.completedSteps, stepIds);
-  },
-  getInterviewAnswers(): Record<string, string> {
-    return safeRead<Record<string, string>>(STORAGE_KEYS.interviewAnswers, {});
-  },
-  setInterviewAnswers(answers: Record<string, string>): void {
-    safeWrite(STORAGE_KEYS.interviewAnswers, answers);
-  },
-  getInterviewEvaluation(): InterviewEvaluation | null {
-    return safeRead<InterviewEvaluation | null>(STORAGE_KEYS.interviewEvaluation, null);
-  },
-  setInterviewEvaluation(evaluation: InterviewEvaluation | null): void {
-    if (!evaluation) {
-      try {
-        window.localStorage.removeItem(STORAGE_KEYS.interviewEvaluation);
-      } catch {
-        // ignore
-      }
-      return;
-    }
-    safeWrite(STORAGE_KEYS.interviewEvaluation, evaluation);
-  },
-  getActivities(fallback: ActivityItem[]): ActivityItem[] {
-    return safeRead<ActivityItem[]>(STORAGE_KEYS.activities, fallback);
-  },
-  setActivities(activities: ActivityItem[]): void {
-    safeWrite(STORAGE_KEYS.activities, activities);
+  setUserPrefs(userId: number, prefs: UserUiPreferences): void {
+    safeWrite(`${STORAGE_KEYS.uiPrefsPrefix}${userId}`, prefs);
   },
 };
 
 export const skilloraApi = {
-  async demoSignIn(email: string, userName?: string): Promise<AuthSession> {
-    await delay(320);
-    const derivedName =
-      userName?.trim() ||
-      email
-        .split('@')[0]
-        .replace(/[._-]+/g, ' ')
-        .replace(/\b\w/g, (c) => c.toUpperCase());
-    const session: AuthSession = {
-      isAuthenticated: true,
-      mode: 'demo-local',
-      userName: derivedName,
-      email: email.trim(),
-      signedInAt: new Date().toISOString(),
-    };
-    skilloraStorage.setAuth(session);
-    return session;
+  health(): Promise<{ status: string }> {
+    return apiRequest<{ status: string }>('/api/health', { skipAuth: true });
   },
 
-  async saveUserProfile(profile: UserProfile): Promise<UserProfile> {
-    await delay(260);
-    const updated: UserProfile = {
-      ...profile,
-      updatedAt: new Date().toISOString(),
-    };
-    skilloraStorage.setProfile(updated);
-    return updated;
+  // Auth
+  register(payload: {
+    email: string;
+    full_name: string;
+    password: string;
+  }): Promise<BackendUser> {
+    return apiRequest<BackendUser>('/api/auth/register', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
   },
 
-  async runCareerAnalysis(params: {
-    profile: UserProfile;
-    resume: ResumeFileMeta;
-    jobDescription: string;
-    targetRole: TargetRole;
-  }): Promise<AnalysisResult> {
-    await delay(750);
-    return runLocalDemoAnalysis(params);
+  login(payload: { email: string; password: string }): Promise<BackendToken> {
+    return apiRequest<BackendToken>('/api/auth/login', {
+      method: 'POST',
+      body: payload,
+      skipAuth: true,
+    });
+  },
+
+  getMe(): Promise<BackendUser> {
+    return apiRequest<BackendUser>('/api/auth/me');
+  },
+
+  logout(): Promise<{ message: string }> {
+    return apiRequest<{ message: string }>('/api/auth/logout', { method: 'POST' });
+  },
+
+  // Profile
+  getProfile(): Promise<BackendProfile> {
+    return apiRequest<BackendProfile>('/api/profile');
+  },
+
+  updateProfile(payload: BackendProfileUpdate): Promise<BackendProfile> {
+    return apiRequest<BackendProfile>('/api/profile', {
+      method: 'PUT',
+      body: payload,
+    });
+  },
+
+  // Resumes
+  uploadResume(file: File, onProgress?: (percent: number) => void): Promise<BackendResume> {
+    const formData = new FormData();
+    formData.append('file', file);
+    return uploadFormDataWithProgress<BackendResume>('/api/resumes/upload', formData, onProgress);
+  },
+
+  listResumes(): Promise<BackendResume[]> {
+    return apiRequest<BackendResume[]>('/api/resumes');
+  },
+
+  getResumeText(resumeId: number): Promise<BackendResumeText> {
+    return apiRequest<BackendResumeText>(`/api/resumes/${resumeId}/text`);
+  },
+
+  deleteResume(resumeId: number): Promise<void> {
+    return apiRequest<void>(`/api/resumes/${resumeId}`, { method: 'DELETE' });
+  },
+
+  // Jobs
+  listJobs(query?: string): Promise<BackendJobRole[]> {
+    const suffix = query && query.trim() ? `?q=${encodeURIComponent(query.trim())}` : '';
+    return apiRequest<BackendJobRole[]>(`/api/jobs${suffix}`);
+  },
+
+  createJob(payload: BackendJobRoleCreate): Promise<BackendJobRole> {
+    return apiRequest<BackendJobRole>('/api/jobs', {
+      method: 'POST',
+      body: payload,
+    });
+  },
+
+  // AI Analysis & Skill Gaps
+  runReadinessAnalysis(resumeId: number, jobId: number): Promise<BackendResumeAnalysis> {
+    return apiRequest<BackendResumeAnalysis>(`/api/analysis/readiness/${resumeId}/${jobId}`, {
+      method: 'POST',
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    });
+  },
+
+  getAnalysisHistory(params?: {
+    resumeId?: number;
+    jobId?: number;
+  }): Promise<BackendResumeAnalysis[]> {
+    const search = new URLSearchParams();
+    if (params?.resumeId !== undefined) search.set('resume_id', String(params.resumeId));
+    if (params?.jobId !== undefined) search.set('job_id', String(params.jobId));
+    const qs = search.toString();
+    return apiRequest<BackendResumeAnalysis[]>(`/api/analysis/history${qs ? `?${qs}` : ''}`);
+  },
+
+  getAnalysisDetail(analysisId: number): Promise<BackendResumeAnalysis> {
+    return apiRequest<BackendResumeAnalysis>(`/api/analysis/${analysisId}`);
+  },
+
+  getSkillGaps(params?: {
+    analysisId?: number;
+    jobId?: number;
+    status?: 'matched' | 'partial' | 'missing';
+  }): Promise<BackendSkillGapItem[]> {
+    const search = new URLSearchParams();
+    if (params?.analysisId !== undefined) search.set('analysis_id', String(params.analysisId));
+    if (params?.jobId !== undefined) search.set('job_id', String(params.jobId));
+    if (params?.status) search.set('status', params.status);
+    const qs = search.toString();
+    return apiRequest<BackendSkillGapItem[]>(`/api/skill-gaps${qs ? `?${qs}` : ''}`);
+  },
+
+  // Learning Roadmap (single bounded retry on transient timeout/5xx; backend replaces transactionally)
+  generateRoadmap(resumeId: number, jobId: number): Promise<BackendRoadmapStep[]> {
+    return requestWithLimitedRetry(
+      () =>
+        apiRequest<BackendRoadmapStep[]>(`/api/roadmap/generate/${resumeId}/${jobId}`, {
+          method: 'POST',
+          timeoutMs: AI_REQUEST_TIMEOUT_MS,
+        }),
+      { maxRetries: 1, retryDelayMs: 800 }
+    );
+  },
+
+  getRoadmap(jobId?: number): Promise<BackendRoadmapStep[]> {
+    const qs = jobId !== undefined ? `?job_id=${jobId}` : '';
+    return apiRequest<BackendRoadmapStep[]>(`/api/roadmap${qs}`);
+  },
+
+  updateRoadmapStep(
+    roadmapId: number,
+    status: 'pending' | 'in_progress' | 'completed'
+  ): Promise<BackendRoadmapStep> {
+    return apiRequest<BackendRoadmapStep>(`/api/roadmap/step/${roadmapId}`, {
+      method: 'PUT',
+      body: { status },
+    });
+  },
+
+  // Interview Practice
+  generateInterviewQuestions(payload: {
+    job_id: number;
+    resume_id?: number;
+    num_questions?: number;
+    categories?: string[];
+  }): Promise<BackendInterviewQuestionsResponse> {
+    return apiRequest<BackendInterviewQuestionsResponse>('/api/interview/questions', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    });
+  },
+
+  submitInterviewAnswer(payload: {
+    interview_id?: number | null;
+    job_id?: number | null;
+    question: string;
+    answer: string;
+    job_title?: string;
+    category?: string;
+    expected_points?: string[];
+  }): Promise<BackendInterviewEvaluation> {
+    return apiRequest<BackendInterviewEvaluation>('/api/interview/answer', {
+      method: 'POST',
+      body: payload,
+      timeoutMs: AI_REQUEST_TIMEOUT_MS,
+    });
+  },
+
+  getInterviewHistory(params?: {
+    jobId?: number;
+    answeredOnly?: boolean;
+  }): Promise<BackendInterviewPracticeItem[]> {
+    const search = new URLSearchParams();
+    if (params?.jobId !== undefined) search.set('job_id', String(params.jobId));
+    if (params?.answeredOnly) search.set('answered_only', 'true');
+    const qs = search.toString();
+    return apiRequest<BackendInterviewPracticeItem[]>(
+      `/api/interview/history${qs ? `?${qs}` : ''}`
+    );
+  },
+
+  // Student Progress
+  getProgressSummary(): Promise<BackendProgressSummary> {
+    return apiRequest<BackendProgressSummary>('/api/progress/summary');
+  },
+
+  getProgressFeed(): Promise<BackendProgressActivity[]> {
+    return apiRequest<BackendProgressActivity[]>('/api/progress');
   },
 };

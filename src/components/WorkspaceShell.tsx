@@ -51,11 +51,12 @@ const VIEW_TITLES: Record<AppView, string> = {
 };
 
 export function WorkspaceShell({ children }: { children: React.ReactNode }) {
-  const { view, navigate, profile, signOutDemo } = useSkillora();
+  const { view, navigate, profile, auth, signOut } = useSkillora();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
 
-  const initials = profile.fullName
+  const displayName = profile.fullName || auth?.userName || 'Student';
+  const initials = displayName
     .split(' ')
     .filter(Boolean)
     .slice(0, 2)
@@ -115,7 +116,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
           </div>
           <button
             type="button"
-            onClick={signOutDemo}
+            onClick={() => void signOut()}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-[#5C5549] dark:text-[#B5AEA1] hover:text-[#171512] dark:hover:text-[#F7F4ED] hover:bg-[#F3EFE6] dark:hover:bg-[#1B1813] transition-colors cursor-pointer"
           >
             <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -178,7 +179,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => {
                   setMobileMenuOpen(false);
-                  signOutDemo();
+                  void signOut();
                 }}
                 className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium text-[#5C5549] dark:text-[#B5AEA1] hover:bg-[#F3EFE6] dark:hover:bg-[#1B1813]"
               >
@@ -224,13 +225,13 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => handleNav('profile')}
-              aria-label={`Open profile for ${profile.fullName}`}
+              aria-label={`Open profile for ${displayName}`}
               className="inline-flex items-center gap-2.5 h-10 pl-1.5 pr-3 rounded-lg border border-[#E4DDD0] dark:border-[#29241D] bg-[#FFFFFF] dark:bg-[#14120F] hover:border-[#D99B0E] dark:hover:border-[#F5B82E]/60 transition-colors cursor-pointer shrink-0"
             >
               {!avatarFailed ? (
                 <img
                   src={AVATAR_URL}
-                  alt={profile.fullName}
+                  alt={displayName}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarFailed(true)}
                   className="h-7 w-7 rounded-md object-cover shrink-0"
@@ -241,7 +242,7 @@ export function WorkspaceShell({ children }: { children: React.ReactNode }) {
                 </span>
               )}
               <span className="hidden sm:inline text-xs font-medium text-[#171512] dark:text-[#F7F4ED] max-w-[120px] truncate">
-                {profile.fullName}
+                {displayName}
               </span>
             </button>
           </div>

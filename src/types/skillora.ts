@@ -1,3 +1,5 @@
+import type { BackendRoadmapResource, BackendScoreComponent } from './api';
+
 export type ThemeMode = 'dark' | 'light';
 
 export type TargetRole =
@@ -42,17 +44,21 @@ export type AppView =
 
 export interface AuthSession {
   isAuthenticated: boolean;
-  mode: 'demo-local';
+  mode: 'api' | 'demo-local';
+  accessToken: string;
+  userId: number;
   userName: string;
   email: string;
   signedInAt: string;
 }
 
 export interface UserProfile {
+  userId?: number;
   fullName: string;
   email: string;
   college: string;
   degree: string;
+  branch?: string;
   graduationYear: string;
   skills: string[];
   experienceLevel: ExperienceLevel;
@@ -63,6 +69,7 @@ export interface UserProfile {
 
 export interface ResumeFileMeta {
   id: string;
+  resumeId?: number;
   name: string;
   size: number;
   mimeType: string;
@@ -82,6 +89,8 @@ export interface SkillEvaluation {
   targetProficiency: number; // 0-100
   priority: 'High' | 'Medium' | 'Foundational';
   recommendation: string;
+  evidence?: string | null;
+  explanation?: string | null;
 }
 
 export interface CategoryScore {
@@ -93,9 +102,12 @@ export interface CategoryScore {
 
 export interface AnalysisResult {
   id: string;
+  analysisId?: number;
+  resumeId?: number;
+  jobId?: number;
   createdAt: string;
-  source: 'demo-local';
-  targetRole: TargetRole;
+  source: 'api' | 'demo-local';
+  targetRole: string;
   resumeName: string;
   jobDescriptionLength: number;
   jobDescriptionPreview: string;
@@ -111,12 +123,18 @@ export interface AnalysisResult {
   categoryBreakdown: CategoryScore[];
   areasToImprove: string[];
   recommendedNextSteps: string[];
+  strengthsList?: string[];
+  components?: BackendScoreComponent[];
+  disclaimer?: string | null;
+  evaluationMethod?: string | null;
 }
 
 export type DifficultyLevel = 'Beginner' | 'Intermediate' | 'Advanced';
 
 export interface RoadmapStep {
   id: string;
+  roadmapId?: number;
+  jobId?: number | null;
   order: number;
   title: string;
   skill: string;
@@ -127,6 +145,10 @@ export interface RoadmapStep {
   description: string;
   deliverable: string;
   gapOrigin: 'Missing Skill' | 'Partial Match' | 'Role Milestone';
+  status?: 'pending' | 'in_progress' | 'completed';
+  resourceUrl?: string | null;
+  resources?: BackendRoadmapResource[];
+  prerequisites?: string[];
 }
 
 export interface InterviewQuestion {
@@ -153,7 +175,7 @@ export interface QuestionFeedbackItem {
 export interface InterviewEvaluation {
   completedAt: string;
   role: TargetRole;
-  source: 'demo-local';
+  source: 'api' | 'demo-local';
   overallScore: number;
   answeredCount: number;
   totalQuestions: number;

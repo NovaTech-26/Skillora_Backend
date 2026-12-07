@@ -21,11 +21,9 @@ import { TARGET_ROLES, type TargetRole } from '../types/skillora';
 const HERO_IMAGE = '/src/assets/images/hero_workspace_editorial_1795780492462.jpg';
 
 export function LandingPage() {
-  const { auth, navigate, setAuthMode, setTargetRole, continueAsDemoUser, profile } =
-    useSkillora();
+  const { auth, navigate, setAuthMode, setTargetRole, profile } = useSkillora();
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [selectedPreviewRole, setSelectedPreviewRole] = useState<TargetRole>(profile.targetRole);
-  const [launchingDemo, setLaunchingDemo] = useState(false);
 
   const handlePrimaryCta = () => {
     if (auth?.isAuthenticated) {
@@ -45,13 +43,16 @@ export function LandingPage() {
     navigate('auth');
   };
 
-  const handleDemoWorkspace = async (role?: TargetRole) => {
-    setLaunchingDemo(true);
+  const handleOpenWorkspace = (role?: TargetRole) => {
     if (role) {
       setTargetRole(role);
     }
-    await continueAsDemoUser();
-    setLaunchingDemo(false);
+    if (auth?.isAuthenticated) {
+      navigate('dashboard');
+      return;
+    }
+    setAuthMode('signup');
+    navigate('auth');
   };
 
   const handleBannerRoleClick = (role: TargetRole) => {
@@ -141,8 +142,7 @@ export function LandingPage() {
                 />
 
                 <ExploreOutlineButton
-                  onClick={() => handleDemoWorkspace()}
-                  loading={launchingDemo}
+                  onClick={() => handleOpenWorkspace()}
                   label="Explore"
                 />
               </div>
@@ -157,7 +157,7 @@ export function LandingPage() {
                   onClick={handleSignInCta}
                   className="underline underline-offset-4 hover:text-[#171512] dark:hover:text-[#F7F4ED] cursor-pointer"
                 >
-                  {auth?.isAuthenticated ? `Signed in as ${auth.userName}` : 'Already have a demo account? Sign in'}
+                  {auth?.isAuthenticated ? `Signed in as ${auth.userName}` : 'Already have an account? Sign in'}
                 </button>
               </div>
             </div>
@@ -265,7 +265,7 @@ export function LandingPage() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => handleDemoWorkspace()}
+                  onClick={() => handleOpenWorkspace()}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8C5E00] dark:text-[#F5B82E] hover:underline underline-offset-4 cursor-pointer"
                 >
                   <span>Try analysis flow</span>
@@ -332,7 +332,7 @@ export function LandingPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleDemoWorkspace()}
+                  onClick={() => handleOpenWorkspace()}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8C5E00] dark:text-[#F5B82E] hover:underline underline-offset-4 cursor-pointer"
                 >
                   <span>Preview interview practice</span>
@@ -488,7 +488,7 @@ export function LandingPage() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => handleDemoWorkspace(selectedPreviewRole)}
+                  onClick={() => handleOpenWorkspace(selectedPreviewRole)}
                   className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#F5B82E] hover:bg-[#E5A71D] text-[#0C0B09] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
                 >
                   <span>Prepare for {selectedPreviewRole}</span>
@@ -534,14 +534,14 @@ export function LandingPage() {
               <div className="lg:col-span-6">
                 <SkilloraNeoCard
                   headerTitle="Skillora Readiness Studio"
-                  headerMeta="8 Roles · Local Demo"
+                  headerMeta="8 Roles · Cloud AI"
                 >
                   <h3 className="font-display text-xl font-bold text-[#171512] dark:text-[#F7F4ED]">
                     Ready to benchmark your career profile?
                   </h3>
                   <p className="mt-2.5 text-sm leading-relaxed text-[#5C5549] dark:text-[#B5AEA1]">
-                    Create a local demo account or step directly into the Skillora workspace to
-                    upload a resume, analyze a job description, and generate your roadmap.
+                    Create a student account or sign in to upload your resume, run AI skill-gap
+                    analysis, and generate your personalized roadmap.
                   </p>
 
                   <div className="mt-6 grid grid-cols-3 gap-4 py-5 border-y border-[#E4DDD0] dark:border-[#29241D] font-mono tabular-nums">

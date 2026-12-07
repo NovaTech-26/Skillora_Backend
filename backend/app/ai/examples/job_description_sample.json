@@ -1,0 +1,298 @@
+{
+  "input_job_description": "Senior Software Engineer - Backend\nTechCorp Inc.\n\nABOUT THE ROLE\nWe are looking for a Senior Software Engineer to join our backend team building scalable microservices\nfor our AI-powered career platform. You will design and implement high-performance APIs, optimize\ndatabase performance, and mentor junior engineers.\n\nREQUIRED QUALIFICATIONS\n- Bachelor's degree in Computer Science or related field\n- 5+ years of professional software development experience\n- Expert proficiency in Python (FastAPI, Django) and PostgreSQL\n- Strong experience with Docker and Kubernetes\n- Proven track record of building RESTful APIs and microservices architecture\n- Experience with AWS (EC2, S3, Lambda, RDS)\n- Excellent problem-solving and communication skills\n\nPREFERRED QUALIFICATIONS\n- Master's degree in Computer Science\n- Experience with GraphQL and gRPC\n- Familiarity with Redis, Elasticsearch, and message queues (Kafka/RabbitMQ)\n- Experience with CI/CD pipelines (GitHub Actions, GitLab CI)\n- Previous experience in EdTech or HR Tech domain\n- AWS Certified Solutions Architect\n\nRESPONSIBILITIES\n- Design and develop scalable backend services using Python/FastAPI\n- Optimize database queries and improve API performance\n- Implement automated testing and deployment pipelines\n- Mentor and conduct code reviews for junior team members\n- Collaborate with frontend and ML teams to integrate AI features\n- Participate in on-call rotation for production systems\n\nTOOLS & TECHNOLOGIES\n- Languages: Python, SQL, TypeScript\n- Frameworks: FastAPI, Django, SQLAlchemy\n- Infrastructure: Docker, Kubernetes, AWS, Terraform\n- Databases: PostgreSQL, Redis\n- Monitoring: Prometheus, Grafana, Datadog\n- Version Control: Git, GitHub",
+  "output_analysis": {
+    "job_title": "Senior Software Engineer - Backend",
+    "required_technical_skills": [
+      {
+        "skill_name": "Python",
+        "evidence": "Expert proficiency in Python (FastAPI, Django)",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "FastAPI",
+        "evidence": "Expert proficiency in Python (FastAPI, Django)",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Django",
+        "evidence": "Expert proficiency in Python (FastAPI, Django)",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "PostgreSQL",
+        "evidence": "Expert proficiency in Python (FastAPI, Django) and PostgreSQL",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Docker",
+        "evidence": "Strong experience with Docker and Kubernetes",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Kubernetes",
+        "evidence": "Strong experience with Docker and Kubernetes",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "RESTful APIs",
+        "evidence": "Proven track record of building RESTful APIs",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Microservices",
+        "evidence": "Proven track record of building RESTful APIs and microservices architecture",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "AWS",
+        "evidence": "Experience with AWS (EC2, S3, Lambda, RDS)",
+        "is_required": true,
+        "category": "technical"
+      }
+    ],
+    "preferred_technical_skills": [
+      {
+        "skill_name": "GraphQL",
+        "evidence": "Experience with GraphQL and gRPC",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "gRPC",
+        "evidence": "Experience with GraphQL and gRPC",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Redis",
+        "evidence": "Familiarity with Redis, Elasticsearch, and message queues",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Elasticsearch",
+        "evidence": "Familiarity with Redis, Elasticsearch, and message queues",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Kafka",
+        "evidence": "Familiarity with Redis, Elasticsearch, and message queues (Kafka/RabbitMQ)",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "RabbitMQ",
+        "evidence": "Familiarity with Redis, Elasticsearch, and message queues (Kafka/RabbitMQ)",
+        "is_required": false,
+        "category": "technical"
+      },
+      {
+        "skill_name": "CI/CD",
+        "evidence": "Experience with CI/CD pipelines (GitHub Actions, GitLab CI)",
+        "is_required": false,
+        "category": "tool"
+      }
+    ],
+    "soft_skills": [
+      {
+        "skill_name": "Problem solving",
+        "evidence": "Excellent problem-solving and communication skills",
+        "is_required": true,
+        "category": "soft"
+      },
+      {
+        "skill_name": "Communication",
+        "evidence": "Excellent problem-solving and communication skills",
+        "is_required": true,
+        "category": "soft"
+      },
+      {
+        "skill_name": "Mentoring",
+        "evidence": "Mentor and conduct code reviews for junior team members",
+        "is_required": true,
+        "category": "soft"
+      }
+    ],
+    "education_requirements": [
+      {
+        "degree": "Bachelor's degree in Computer Science or related field",
+        "is_required": true,
+        "field_of_study": "Computer Science",
+        "evidence": "Bachelor's degree in Computer Science or related field"
+      },
+      {
+        "degree": "Master's degree in Computer Science",
+        "is_required": false,
+        "field_of_study": "Computer Science",
+        "evidence": "Master's degree in Computer Science"
+      }
+    ],
+    "experience_requirements": [
+      {
+        "years_required": 5,
+        "years_preferred": null,
+        "is_required": true,
+        "description": "5+ years of professional software development experience",
+        "evidence": "5+ years of professional software development experience"
+      }
+    ],
+    "responsibilities": [
+      {
+        "description": "Design and develop scalable backend services using Python/FastAPI",
+        "evidence": "Design and develop scalable backend services using Python/FastAPI",
+        "category": "technical"
+      },
+      {
+        "description": "Optimize database queries and improve API performance",
+        "evidence": "Optimize database queries and improve API performance",
+        "category": "technical"
+      },
+      {
+        "description": "Implement automated testing and deployment pipelines",
+        "evidence": "Implement automated testing and deployment pipelines",
+        "category": "technical"
+      },
+      {
+        "description": "Mentor and conduct code reviews for junior team members",
+        "evidence": "Mentor and conduct code reviews for junior team members",
+        "category": "leadership"
+      },
+      {
+        "description": "Collaborate with frontend and ML teams to integrate AI features",
+        "evidence": "Collaborate with frontend and ML teams to integrate AI features",
+        "category": "technical"
+      },
+      {
+        "description": "Participate in on-call rotation for production systems",
+        "evidence": "Participate in on-call rotation for production systems",
+        "category": "operations"
+      }
+    ],
+    "tools_technologies": [
+      {
+        "skill_name": "Python",
+        "evidence": "Languages: Python, SQL, TypeScript",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "SQL",
+        "evidence": "Languages: Python, SQL, TypeScript",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "TypeScript",
+        "evidence": "Languages: Python, SQL, TypeScript",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "FastAPI",
+        "evidence": "Frameworks: FastAPI, Django, SQLAlchemy",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Django",
+        "evidence": "Frameworks: FastAPI, Django, SQLAlchemy",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "SQLAlchemy",
+        "evidence": "Frameworks: FastAPI, Django, SQLAlchemy",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Docker",
+        "evidence": "Infrastructure: Docker, Kubernetes, AWS, Terraform",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Kubernetes",
+        "evidence": "Infrastructure: Docker, Kubernetes, AWS, Terraform",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "AWS",
+        "evidence": "Infrastructure: Docker, Kubernetes, AWS, Terraform",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Terraform",
+        "evidence": "Infrastructure: Docker, Kubernetes, AWS, Terraform",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "PostgreSQL",
+        "evidence": "Databases: PostgreSQL, Redis",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Redis",
+        "evidence": "Databases: PostgreSQL, Redis",
+        "is_required": true,
+        "category": "technical"
+      },
+      {
+        "skill_name": "Prometheus",
+        "evidence": "Monitoring: Prometheus, Grafana, Datadog",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Grafana",
+        "evidence": "Monitoring: Prometheus, Grafana, Datadog",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Datadog",
+        "evidence": "Monitoring: Prometheus, Grafana, Datadog",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "Git",
+        "evidence": "Version Control: Git, GitHub",
+        "is_required": true,
+        "category": "tool"
+      },
+      {
+        "skill_name": "GitHub",
+        "evidence": "Version Control: Git, GitHub",
+        "is_required": true,
+        "category": "tool"
+      }
+    ],
+    "important_qualifications": [
+      {
+        "name": "AWS Certified Solutions Architect",
+        "is_required": false,
+        "evidence": "AWS Certified Solutions Architect"
+      }
+    ],
+    "missing_information": [
+      "Salary range",
+      "Remote work policy",
+      "Visa sponsorship details"
+    ],
+    "analysis_notes": "Comprehensive job description with clear required and preferred sections. Good detail on technologies and responsibilities."
+  }
+}

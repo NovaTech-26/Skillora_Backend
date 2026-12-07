@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Loader2, Plus, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2, Plus, X } from 'lucide-react';
 import { useSkillora } from '../context/SkilloraContext';
 import { ROLE_CATALOG } from '../data/roleCatalog';
 import {
@@ -24,6 +24,7 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
   const [form, setForm] = useState<UserProfile>(profile);
   const [skillInput, setSkillInput] = useState('');
   const [errors, setErrors] = useState<ValidationErrors>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
 
@@ -67,17 +68,23 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaveError(null);
     const validationErrors = validateProfileInput(form);
     setErrors(validationErrors);
     if (Object.keys(validationErrors).length > 0) return;
 
-    setSaving(true);
-    await updateProfile(form);
-    setSaving(false);
-    setSavedBanner(true);
-
-    if (isOnboarding) {
-      navigate('dashboard');
+    try {
+      setSaving(true);
+      await updateProfile(form);
+      setSavedBanner(true);
+      if (isOnboarding) {
+        navigate('dashboard');
+      }
+    } catch (err) {
+      setSavedBanner(false);
+      setSaveError(err instanceof Error ? err.message : 'Unable to save profile changes.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -130,14 +137,24 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
         </div>
       </div>
 
-      {savedBanner && (
+      {saveError && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-4 py-3 flex items-center gap-2.5 text-sm text-[#DC2626] dark:text-[#F87171]"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{saveError}</span>
+        </div>
+      )}
+
+      {savedBanner && !saveError && (
         <div
           role="status"
           className="rounded-lg border border-[#16A34A]/40 bg-[#16A34A]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-sm text-[#15803D] dark:text-[#4ADE80]"
         >
           <span className="inline-flex items-center gap-2 font-medium">
             <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-            Profile saved locally and synced across your Skillora workspace.
+            Profile saved to your Skillora account.
           </span>
           <button
             type="button"
@@ -164,10 +181,10 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
               <input
                 id="profile-name"
                 type="text"
+                readOnly
                 value={form.fullName}
-                onChange={(e) => handleFieldChange('fullName', e.target.value)}
                 placeholder="Your full name"
-                className={fieldClass(Boolean(errors.fullName))}
+                className={`${fieldClass(Boolean(errors.fullName))} opacity-80 cursor-not-allowed`}
               />
               {errors.fullName && (
                 <p role="alert" className="mt-1.5 text-xs text-[#DC2626] dark:text-[#F87171]">
@@ -183,10 +200,10 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
               <input
                 id="profile-email"
                 type="email"
+                readOnly
                 value={form.email}
-                onChange={(e) => handleFieldChange('email', e.target.value)}
                 placeholder="you@university.edu"
-                className={fieldClass(Boolean(errors.email))}
+                className={`${fieldClass(Boolean(errors.email))} opacity-80 cursor-not-allowed`}
               />
               {errors.email && (
                 <p role="alert" className="mt-1.5 text-xs text-[#DC2626] dark:text-[#F87171]">
@@ -214,7 +231,21 @@ export function ProfilePage({ isOnboarding = false }: { isOnboarding?: boolean }
               )}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+              <label htmlFor="profile-branch" className="block text-xs font-semibold mb-1.5">
+                Branch / Specialization
+              </label>
+              <input
+                id="profile-branch"
+                type="text"
+                value={form.branch ?? ''}
+                onChange={(e) => handleFieldChange('branch', e.target.value)}
+                placeholder="e.g. Computer Science & Engineering"
+                className={fieldClass(false)}
+              />
+            </div>
+
+            <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="sm:col-span-2">
                 <label htmlFor="profile-degree" className="block text-xs font-semibold mb-1.5">
                   Degree / Program

@@ -1,0 +1,184 @@
+{
+  "input_resume_extraction": {
+    "technical_skills": [
+      { "skill_name": "Python", "evidence": "Expert proficiency in Python and FastAPI", "category": "technical" },
+      { "skill_name": "FastAPI", "evidence": "Built RESTful APIs with FastAPI", "category": "technical" },
+      { "skill_name": "PostgreSQL", "evidence": "Database design with PostgreSQL", "category": "technical" },
+      { "skill_name": "Docker", "evidence": "Containerized applications using Docker", "category": "tool" },
+      { "skill_name": "Git", "evidence": "Version control with Git", "category": "tool" }
+    ],
+    "tools_technologies": [
+      { "skill_name": "AWS", "evidence": "EC2 and S3 experience", "category": "tool" }
+    ],
+    "soft_skills": [
+      { "skill_name": "Communication", "evidence": "Team communication and presentations", "category": "soft" },
+      { "skill_name": "Problem solving", "evidence": "Reduced latency by 40%", "category": "soft" }
+    ],
+    "education": [
+      { "degree": "B.Tech in Computer Science", "institution": "IIT Delhi", "graduation_year": 2018, "details": "Relevant coursework: Data Structures, Algorithms" }
+    ],
+    "work_experience": [
+      {
+        "title": "Senior Software Engineer",
+        "company": "TechCorp Inc.",
+        "start_date": "2021-01",
+        "end_date": "Present",
+        "is_internship": false,
+        "description": "Led team of 5 engineers building microservices platform. Reduced API latency by 40%.",
+        "technologies": ["Python", "FastAPI", "PostgreSQL", "Docker", "Kubernetes", "AWS"]
+      },
+      {
+        "title": "Software Engineer",
+        "company": "StartupXYZ",
+        "start_date": "2018-06",
+        "end_date": "2020-12",
+        "is_internship": false,
+        "description": "Built RESTful APIs for e-commerce platform.",
+        "technologies": ["Python", "Django", "PostgreSQL", "Redis", "Docker"]
+      }
+    ],
+    "internships": [
+      {
+        "title": "Software Engineering Intern",
+        "company": "Google",
+        "start_date": "2017-06",
+        "end_date": "2017-08",
+        "is_internship": true,
+        "description": "Built automated code review bot using Python.",
+        "technologies": ["Python", "Go", "Bazel"]
+      }
+    ],
+    "certifications": [
+      { "name": "AWS Certified Solutions Architect - Associate", "issuer": "Amazon Web Services", "date_obtained": "2022" }
+    ],
+    "missing_information": ["Salary expectations"]
+  },
+  "input_job_analysis": {
+    "job_title": "Senior Python Developer",
+    "company_summary": "AI-powered career platform",
+    "required_technical_skills": [
+      { "skill_name": "Python", "evidence": "Expert proficiency in Python", "is_required": true, "category": "technical" },
+      { "skill_name": "FastAPI", "evidence": "Experience with FastAPI framework", "is_required": true, "category": "technical" },
+      { "skill_name": "Docker", "evidence": "Containerization experience", "is_required": true, "category": "tool" },
+      { "skill_name": "Kubernetes", "evidence": "Container orchestration required", "is_required": true, "category": "tool" }
+    ],
+    "preferred_technical_skills": [
+      { "skill_name": "GraphQL", "evidence": "Experience with APIs", "is_required": false, "category": "technical" }
+    ],
+    "soft_skills": [
+      { "skill_name": "Communication", "evidence": "Strong communication skills", "is_required": true, "category": "soft" }
+    ],
+    "education_requirements": [
+      { "degree": "Bachelor's degree in Computer Science or related field", "is_required": true, "field_of_study": "Computer Science", "evidence": "Bachelor's degree in Computer Science or related field" }
+    ],
+    "experience_requirements": [
+      { "years_required": 5, "is_required": true, "description": "5+ years of professional software development experience", "evidence": "5+ years of professional software development experience" }
+    ],
+    "tools_technologies": [
+      { "skill_name": "Git", "evidence": "Version control with Git", "is_required": true, "category": "tool" }
+    ],
+    "important_qualifications": [
+      { "name": "AWS Certified Solutions Architect", "is_required": false, "evidence": "AWS Certified Solutions Architect" }
+    ],
+    "missing_information": ["Salary range"]
+  },
+  "input_skill_match": {
+    "match_score": 71.4,
+    "skill_evaluations": [
+      { "skill_name": "Python", "status": "matched", "priority": "high", "evidence": "Expert proficiency in Python and FastAPI", "explanation": "Resume evidence supports Python: Expert proficiency in Python and FastAPI", "is_required": true, "category": "technical" },
+      { "skill_name": "FastAPI", "status": "matched", "priority": "high", "evidence": "Built RESTful APIs with FastAPI", "explanation": "Resume evidence supports FastAPI: Built RESTful APIs with FastAPI", "is_required": true, "category": "technical" },
+      { "skill_name": "Docker", "status": "matched", "priority": "high", "evidence": "Containerized applications using Docker", "explanation": "Resume evidence supports Docker: Containerized applications using Docker", "is_required": true, "category": "tool" },
+      { "skill_name": "Kubernetes", "status": "missing", "priority": "high", "evidence": null, "explanation": "No resume evidence for Kubernetes", "is_required": true, "category": "tool" },
+      { "skill_name": "GraphQL", "status": "missing", "priority": "medium", "evidence": null, "explanation": "No resume evidence for GraphQL", "is_required": false, "category": "technical" },
+      { "skill_name": "Communication", "status": "matched", "priority": "high", "evidence": "Team communication and presentations", "explanation": "Resume evidence supports Communication: Team communication and presentations", "is_required": true, "category": "soft" },
+      { "skill_name": "Git", "status": "matched", "priority": "high", "evidence": "Version control with Git", "explanation": "Resume evidence supports Git: Version control with Git", "is_required": true, "category": "tool" }
+    ],
+    "summary": {
+      "total_job_skills": 7,
+      "matched_skills": 5,
+      "partially_matched_skills": 0,
+      "missing_skills": 2,
+      "required_skills_matched": 5,
+      "required_skills_missing": 1,
+      "preferred_skills_matched": 0,
+      "preferred_skills_missing": 1
+    },
+    "strengths": ["Python", "FastAPI", "Docker", "Communication", "Git"],
+    "weaknesses": ["Kubernetes"],
+    "recommendations": [
+      "Address 1 missing required skill(s): Kubernetes",
+      "Consider developing experience in 1 preferred skill(s)"
+    ]
+  },
+  "output_career_score": {
+    "overall_score": 73.5,
+    "technical_skill_score": 71.4,
+    "qualification_score": 80.0,
+    "experience_score": 85.0,
+    "components": [
+      {
+        "name": "Technical Skills",
+        "score": 71.4,
+        "weight": 0.4,
+        "explanation": "Based on Day 4 skill matching: 71.4% match across required and preferred skills",
+        "details": [
+          "Required skills: 5/6 matched (83.3%)",
+          "Preferred skills: 0/1 matched (0.0%)",
+          "Combined technical skill match: 71.4%"
+        ]
+      },
+      {
+        "name": "Experience",
+        "score": 85.0,
+        "weight": 0.3,
+        "explanation": "Years of experience vs job requirements: 85.0%",
+        "details": [
+          "Total full-time experience: 6.5 years",
+          "Meets required (5 years)"
+        ]
+      },
+      {
+        "name": "Qualifications",
+        "score": 80.0,
+        "weight": 0.2,
+        "explanation": "Education (100.0%) and certification (50.0%) alignment",
+        "details": [
+          "Meets: Bachelor's degree in Computer Science or related field (candidate: B.Tech in Computer Science)",
+          "Missing: AWS Certified Solutions Architect (preferred)"
+        ]
+      },
+      {
+        "name": "Soft Skills",
+        "score": 50.0,
+        "weight": 0.1,
+        "explanation": "Soft skill match from job requirements: 50.0%",
+        "details": [
+          "Soft skills matched: 1/2 (50.0%)",
+          "  - Communication: matched (Team communication and presentations)"
+        ]
+      }
+    ],
+    "strengths": [
+      "Python",
+      "FastAPI",
+      "Docker",
+      "Communication",
+      "Git",
+      "Strong experience (6.5 years full-time)",
+      "Education: B.Tech in Computer Science",
+      "Certifications: AWS Certified Solutions Architect - Associate"
+    ],
+    "weaknesses": [
+      "Kubernetes",
+      "Missing required skill: Kubernetes"
+    ],
+    "improvement_suggestions": [
+      "Address 1 missing required skill(s): Kubernetes",
+      "Consider developing experience in 1 preferred skill(s)",
+      "Prioritize learning: Kubernetes",
+      "Obtain certification: AWS Certified Solutions Architect"
+    ],
+    "disclaimer": "This score is an automated assessment for informational purposes only and does not guarantee employment outcomes.",
+    "evaluation_method": "Deterministic Python algorithm using evidence-based matching (Days 2-4 outputs). No LLM scoring."
+  }
+}

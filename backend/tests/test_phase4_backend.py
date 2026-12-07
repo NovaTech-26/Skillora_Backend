@@ -1,0 +1,496 @@
+"""Phase 4 comprehensive backend tests (mocked AI provider, isolated SQLite DB)."""
+
+import io
+import json
+from unittest.mock import MagicMock, patch
+
+import docx
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+
+from backend.app.ai.exceptions import (
+    AuthenticationError,
+    MalformedResponseError,
+    NetworkError,
+    RateLimitError,
+    TimeoutError as AITimeoutError,
+)
+from backend.app.database import get_db
+from backend.app.database_base import Base
+from backend.app.main import app
+from backend.app.services.file_service import (
+    ResumeExtractionError,
+    extract_text_from_docx_bytes,
+    extract_text_from_pdf_bytes,
+)
+
+
+def _make_minimal_pdf(text: str) -> bytes:
+    stream_body = f"BT\n/F1 12 Tf\n72 720 Td\n({text}) Tj\nET\n".encode("latin-1")
+    objs = [
+        b"1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n",
+        b"2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n",
+        b"3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n",
+        f"4 0 obj\n<< /Length {len(stream_body)} >>\nstream\n".encode("latin-1")
+        + stream_body
+        + b"endstream\nendobj\n",
+        b"5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n",
+    ]
+    buf = io.BytesIO()
+    buf.write(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(buf.tell())
+        buf.write(obj)
+    xref_pos = buf.tell()
+    buf.write(f"xref\n0 {len(objs)+1}\n0000000000 65535 f \n".encode("latin-1"))
+    for off in offsets[1:]:
+        buf.write(f"{off:010d} 00000 n \n".encode("latin-1"))
+    buf.write(
+        f"trailer\n<< /Size {len(objs)+1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+            "latin-1"
+        )
+    )
+    return buf.getvalue()
+
+
+def _make_docx_bytes(paragraphs: list[str], table_rows: list[list[str]] | None = None) -> bytes:
+    doc = docx.Document()
+    for p in paragraphs:
+        doc.add_paragraph(p)
+    if table_rows:
+        tbl = doc.add_table(rows=len(table_rows), cols=len(table_rows[0]))
+        for r_idx, row in enumerate(table_rows):
+            for c_idx, val in enumerate(row):
+                tbl.cell(r_idx, c_idx).text = val
+    buf = io.BytesIO()
+    doc.save(buf)
+    return buf.getvalue()
+
+
+@pytest.fixture()
+def isolated_client():
+    engine = create_engine(
+        "sqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+
+    @event.listens_for(engine, "connect")
+    def _fk(dbapi_conn, _):
+        dbapi_conn.cursor().execute("PRAGMA foreign_keys=ON")
+
+    Base.metadata.create_all(bind=engine)
+    TestingSession = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+    def override_get_db():
+        db = TestingSession()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    uploaded_resume_ids: list[tuple[int, dict[str, str]]] = []
+    client = TestClient(app)
+    yield client, uploaded_resume_ids
+    for resume_id, hdr in uploaded_resume_ids:
+        client.delete(f"/api/resumes/{resume_id}", headers=hdr)
+    app.dependency_overrides.clear()
+
+
+def _register_and_login(client: TestClient, email: str, full_name: str, password: str = "password123") -> tuple[int, dict[str, str]]:
+    reg = client.post(
+        "/api/auth/register",
+        json={"email": email, "full_name": full_name, "password": password},
+    )
+    assert reg.status_code == 201, reg.text
+    user_id = reg.json()["user_id"]
+    tok = client.post("/api/auth/login", json={"email": email, "password": password}).json()["access_token"]
+    return user_id, {"Authorization": f"Bearer {tok}"}
+
+
+def _mock_ai_router(prompt: str, **kwargs) -> str:
+    if "RESUME TEXT:" in prompt:
+        return json.dumps({
+            "technical_skills": [
+                {"skill_name": "Python", "evidence": "Python FastAPI SQL Docker", "category": "technical"},
+                {"skill_name": "FastAPI", "evidence": "FastAPI", "category": "technical"},
+            ],
+            "soft_skills": [
+                {"skill_name": "Communication", "evidence": "Led team meetings", "category": "soft"},
+            ],
+            "tools_technologies": [
+                {"skill_name": "Docker", "evidence": "Docker", "category": "tool"},
+            ],
+            "education": [
+                {"degree": "B.Tech in Computer Science", "institution": "NIT", "graduation_year": 2026}
+            ],
+            "work_experience": [
+                {
+                    "title": "Backend Intern",
+                    "company": "Acme",
+                    "start_date": "2024-01",
+                    "end_date": "2025-01",
+                    "is_internship": False,
+                    "description": "Built Python APIs",
+                }
+            ],
+            "internships": [],
+            "projects": [],
+            "certifications": [],
+            "missing_information": [],
+        })
+    if "roadmap_steps" in prompt:
+        return json.dumps({
+            "roadmap_steps": [
+                {
+                    "skill_name": "PostgreSQL",
+                    "step_order": 1,
+                    "learning_objective": "Master indexing and EXPLAIN ANALYZE",
+                    "estimated_duration_hours": 4.0,
+                    "resources": [
+                        {
+                            "title": "PostgreSQL Official Docs",
+                            "url": "https://www.postgresql.org/docs/",
+                            "resource_type": "documentation",
+                            "is_free": True,
+                        }
+                    ],
+                    "status": "pending",
+                    "prerequisites": ["SQL"],
+                },
+                {
+                    "skill_name": "Redis",
+                    "step_order": 1,
+                    "learning_objective": "Implement cache-aside patterns",
+                    "estimated_duration_hours": 3.0,
+                    "resources": [],
+                    "status": "pending",
+                    "prerequisites": [],
+                },
+            ]
+        })
+    if "interview questions" in prompt:
+        return json.dumps({
+            "questions": [
+                {
+                    "question_id": 1,
+                    "question": "How do you optimize a slow PostgreSQL query?",
+                    "category": "Technical",
+                    "difficulty": "Medium",
+                    "expected_answer_points": ["EXPLAIN ANALYZE", "Indexes", "Query plan"],
+                    "skill_tags": ["PostgreSQL", "SQL"],
+                    "follow_up_hints": ["What is index bloat?"],
+                },
+                {
+                    "question_id": 2,
+                    "question": "Describe a time you resolved a difficult bug under time pressure.",
+                    "category": "Behavioral",
+                    "difficulty": "Easy",
+                    "expected_answer_points": ["Root cause", "Communication", "Postmortem"],
+                    "skill_tags": ["Communication"],
+                    "follow_up_hints": [],
+                },
+            ]
+        })
+    if "Evaluate the candidate" in prompt:
+        return json.dumps({
+            "rubric": {
+                "technical_accuracy": 90.0,
+                "concept_coverage": 83.3,
+                "depth_and_tradeoffs": 80.0,
+                "clarity_and_structure": 90.0,
+            },
+            "concept_assessments": [
+                {"concept": "EXPLAIN ANALYZE", "status": "covered", "evidence": "Mentioned EXPLAIN ANALYZE"},
+                {"concept": "Indexes", "status": "covered", "evidence": "Explained B-tree indexes"},
+                {"concept": "Query plan", "status": "partial", "evidence": "Implied plan inspection"},
+            ],
+            "score": 86.0,
+            "feedback": "Clear explanation covering EXPLAIN ANALYZE and B-tree indexes.",
+            "strengths": ["Mentioned EXPLAIN ANALYZE", "Explained B-tree indexes"],
+            "missing_concepts": ["Query plan"],
+            "improvement_suggestions": ["Discuss sequential scan vs index scan"],
+        })
+    # Job description analysis (evidence must appear verbatim in Backend Developer JD)
+    return json.dumps({
+        "job_title": "Backend Developer",
+        "required_technical_skills": [
+            {"skill_name": "Python", "evidence": "Python", "is_required": True, "category": "technical"},
+            {"skill_name": "PostgreSQL", "evidence": "PostgreSQL", "is_required": True, "category": "technical"},
+        ],
+        "preferred_technical_skills": [
+            {"skill_name": "Redis", "evidence": "Redis", "is_required": False, "category": "technical"},
+        ],
+        "soft_skills": [],
+        "education_requirements": [],
+        "experience_requirements": [],
+        "responsibilities": [],
+        "tools_technologies": [
+            {"skill_name": "Docker", "evidence": "Docker", "is_required": True, "category": "tool"},
+        ],
+        "important_qualifications": [],
+        "missing_information": [],
+    })
+
+
+class TestResumeExtractionStage1:
+    def test_pdf_and_docx_extraction_and_error_handling(self, isolated_client):
+        client, tracked = isolated_client
+        _, hdr = _register_and_login(client, "r1@example.com", "Resume One")
+
+        pdf_bytes = _make_minimal_pdf("Python FastAPI SQL Docker")
+        assert "Python FastAPI" in extract_text_from_pdf_bytes(pdf_bytes)
+
+        docx_bytes = _make_docx_bytes(["Jane Doe"], [["Python", "PostgreSQL"]])
+        extracted_docx = extract_text_from_docx_bytes(docx_bytes)
+        assert "Jane Doe" in extracted_docx and "PostgreSQL" in extracted_docx
+
+        with pytest.raises(ResumeExtractionError):
+            extract_text_from_pdf_bytes(b"%PDF-corrupted")
+        with pytest.raises(ResumeExtractionError):
+            extract_text_from_docx_bytes(b"PK\x03\x04corrupted")
+        with pytest.raises(ResumeExtractionError):
+            extract_text_from_docx_bytes(_make_docx_bytes([]))
+
+        up = client.post(
+            "/api/resumes/upload",
+            files={"file": ("cv.docx", io.BytesIO(docx_bytes), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            headers=hdr,
+        )
+        assert up.status_code == 201
+        rid = up.json()["resume_id"]
+        tracked.append((rid, hdr))
+
+        txt_res = client.get(f"/api/resumes/{rid}/text", headers=hdr)
+        assert txt_res.status_code == 200
+        assert "PostgreSQL" in txt_res.json()["extracted_text"]
+
+        # Corrupted PDF upload -> 422 on text extraction
+        bad_up = client.post(
+            "/api/resumes/upload",
+            files={"file": ("bad.pdf", io.BytesIO(b"%PDF-1.4 bad bytes"), "application/pdf")},
+            headers=hdr,
+        )
+        assert bad_up.status_code == 201
+        bad_id = bad_up.json()["resume_id"]
+        tracked.append((bad_id, hdr))
+        assert client.get(f"/api/resumes/{bad_id}/text", headers=hdr).status_code == 422
+
+
+class TestJobRolesStage2:
+    def test_catalog_custom_reuse_and_permissions(self, isolated_client):
+        client, _ = isolated_client
+        _, hdr1 = _register_and_login(client, "j1@example.com", "Job User 1")
+        _, hdr2 = _register_and_login(client, "j2@example.com", "Job User 2")
+
+        jobs = client.get("/api/jobs", headers=hdr1).json()
+        assert len(jobs) == 8
+        cat_id = jobs[0]["job_id"]
+        assert client.put(f"/api/jobs/{cat_id}", json={"job_title": "X"}, headers=hdr1).status_code == 403
+        assert client.delete(f"/api/jobs/{cat_id}", headers=hdr1).status_code == 403
+
+        payload = {
+            "job_title": "Data Engineer",
+            "company": "DataCo",
+            "job_description": "Build ETL pipelines with Python and SQL.",
+            "required_skills": "Python, SQL, Airflow",
+        }
+        c1 = client.post("/api/jobs", json=payload, headers=hdr1)
+        c2 = client.post("/api/jobs", json=payload, headers=hdr1)
+        assert c1.status_code == 201 and c1.json()["job_id"] == c2.json()["job_id"]
+        custom_id = c1.json()["job_id"]
+
+        # User 2 cannot access, update, or delete User 1's custom job
+        assert client.get(f"/api/jobs/{custom_id}", headers=hdr2).status_code == 404
+        assert client.put(f"/api/jobs/{custom_id}", json={"company": "Evil"}, headers=hdr2).status_code == 404
+        assert client.delete(f"/api/jobs/{custom_id}", headers=hdr2).status_code == 404
+
+
+class TestEndToEndAndOwnershipStage9_10:
+    def test_full_student_workflow_and_persistence_across_relogin(self, isolated_client):
+        client, tracked = isolated_client
+
+        # Register -> Login
+        user1_id, hdr1 = _register_and_login(client, "student1@example.com", "Student One", "secret123")
+        _, hdr2 = _register_and_login(client, "student2@example.com", "Student Two", "secret123")
+
+        # Verify empty real progress before activity
+        s0 = client.get("/api/progress/summary", headers=hdr1).json()
+        assert s0["resumes_count"] == 0 and s0["analyses_count"] == 0
+
+        # Upload Resume
+        pdf_bytes = _make_minimal_pdf("Python FastAPI SQL Docker Led team meetings")
+        up = client.post(
+            "/api/resumes/upload",
+            files={"file": ("student1_cv.pdf", io.BytesIO(pdf_bytes), "application/pdf")},
+            headers=hdr1,
+        )
+        assert up.status_code == 201
+        resume_id = up.json()["resume_id"]
+        tracked.append((resume_id, hdr1))
+
+        # Select Job
+        backend_jobs = client.get("/api/jobs?q=Backend", headers=hdr1).json()
+        job_id = backend_jobs[0]["job_id"]
+
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.side_effect = _mock_ai_router
+            mock_factory.return_value = mock_provider
+
+            # AI Analysis (Resume + Job + Match + Career Score + Skill Gaps)
+            r_ext = client.post(f"/api/analysis/resume/{resume_id}", headers=hdr1)
+            assert r_ext.status_code == 200
+            r_job = client.post(f"/api/analysis/job/{job_id}", headers=hdr1)
+            assert r_job.status_code == 200
+            r_match = client.post(f"/api/analysis/match/{resume_id}/{job_id}", headers=hdr1)
+            assert r_match.status_code == 200
+            r_ready = client.post(f"/api/analysis/readiness/{resume_id}/{job_id}", headers=hdr1)
+            assert r_ready.status_code == 200
+            ready_data = r_ready.json()
+            analysis_id = ready_data["analysis_id"]
+            assert ready_data["analysis_id"] == r_match.json()["analysis_id"]  # No duplicate analysis rows
+            assert 0 <= ready_data["match_score"] <= 100
+            assert len(ready_data["components"]) == 4
+            assert len(ready_data["skill_gaps"]) == 4
+
+            # Learning Roadmap (generate twice -> deduplicated)
+            client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr1)
+            rm = client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr1)
+            assert rm.status_code == 200
+            steps = rm.json()
+            assert len(steps) == 2
+            upd = client.put(f"/api/roadmap/step/{steps[0]['roadmap_id']}", json={"status": "completed"}, headers=hdr1)
+            assert upd.status_code == 200 and upd.json()["status"] == "completed"
+
+            # Interview Practice -> Submit Answer -> Save Results
+            qs = client.post(
+                "/api/interview/questions",
+                json={"job_id": job_id, "resume_id": resume_id, "num_questions": 2},
+                headers=hdr1,
+            )
+            assert qs.status_code == 200 and qs.json()["total_questions"] == 2
+            first_q = qs.json()["questions"][0]
+            ev = client.post(
+                "/api/interview/answer",
+                json={
+                    "interview_id": first_q["interview_id"],
+                    "job_id": job_id,
+                    "question": first_q["question"],
+                    "answer": "I check EXPLAIN ANALYZE and add appropriate B-tree indexes.",
+                    "expected_points": first_q["expected_points"],
+                },
+                headers=hdr1,
+            )
+            # 0.40*90 + 0.35*(2.5/3*100=83.33) + 0.15*80 + 0.10*90 = 86.2
+            assert ev.status_code == 200 and ev.json()["score"] == 86.2
+            assert ev.json()["rubric_breakdown"]["technical_accuracy"] == 90.0
+            assert len(ev.json()["concept_assessments"]) == 3
+
+        # Logout -> Login -> Retrieve Previous Results
+        lo = client.post("/api/auth/logout", headers=hdr1)
+        assert lo.status_code == 200
+        tok_relogin = client.post(
+            "/api/auth/login",
+            json={"email": "student1@example.com", "password": "secret123"},
+        ).json()["access_token"]
+        hdr_relogin = {"Authorization": f"Bearer {tok_relogin}"}
+
+        history = client.get("/api/analysis/history", headers=hdr_relogin).json()
+        assert len(history) == 1 and history[0]["analysis_id"] == analysis_id
+
+        gaps_missing = client.get(f"/api/skill-gaps?analysis_id={analysis_id}&status=missing", headers=hdr_relogin).json()
+        assert any(g["skill_name"] == "PostgreSQL" for g in gaps_missing)
+
+        roadmap_saved = client.get(f"/api/roadmap?job_id={job_id}", headers=hdr_relogin).json()
+        assert len(roadmap_saved) == 2 and roadmap_saved[0]["status"] == "completed"
+
+        interview_hist = client.get("/api/interview/history?answered_only=true", headers=hdr_relogin).json()
+        assert len(interview_hist) == 1 and interview_hist[0]["score"] == 86.2
+        assert interview_hist[0]["rubric_breakdown"]["concept_coverage"] == 83.3
+
+        summary = client.get("/api/progress/summary", headers=hdr_relogin).json()
+        assert summary["resumes_count"] == 1
+        assert summary["analyses_count"] == 1
+        assert summary["roadmap_completion_percentage"] == 50.0
+        assert summary["interview_questions_answered"] == 1
+        assert summary["average_interview_score"] == 86.2
+
+        # Student data ownership checks across user 2
+        assert client.get(f"/api/analysis/{analysis_id}", headers=hdr2).status_code == 404
+        assert client.get(f"/api/roadmap/{user1_id}", headers=hdr2).status_code == 403
+        assert client.get(f"/api/interview/history/{user1_id}", headers=hdr2).status_code == 403
+        assert client.get(f"/api/progress/{user1_id}/summary", headers=hdr2).status_code == 403
+
+
+class TestSecurityAndAIErrorMappingStage8:
+    def test_ai_provider_errors_mapped_safely(self, isolated_client):
+        client, tracked = isolated_client
+        _, hdr = _register_and_login(client, "sec@example.com", "Security User")
+        up = client.post(
+            "/api/resumes/upload",
+            files={"file": ("sec.pdf", io.BytesIO(_make_minimal_pdf("Python")), "application/pdf")},
+            headers=hdr,
+        )
+        resume_id = up.json()["resume_id"]
+        tracked.append((resume_id, hdr))
+
+        for exc, code in [
+            (RateLimitError("429"), 429),
+            (AITimeoutError("timed out"), 504),
+            (NetworkError("offline"), 503),
+            (AuthenticationError("invalid AIzaSecretKey"), 503),
+            (MalformedResponseError("bad json"), 502),
+        ]:
+            with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mf:
+                mf.side_effect = exc
+                resp = client.post(f"/api/analysis/resume/{resume_id}", headers=hdr)
+                assert resp.status_code == code
+                assert "AIzaSecretKey" not in resp.text
+
+    def test_roadmap_retries_transient_timeout_without_duplicates(self, isolated_client):
+        client, tracked = isolated_client
+        _, hdr = _register_and_login(client, "rmretry@example.com", "Roadmap Retry")
+        up = client.post(
+            "/api/resumes/upload",
+            files={"file": ("cv.pdf", io.BytesIO(_make_minimal_pdf("Python")), "application/pdf")},
+            headers=hdr,
+        )
+        resume_id = up.json()["resume_id"]
+        tracked.append((resume_id, hdr))
+        job_id = client.get("/api/jobs?q=Backend", headers=hdr).json()[0]["job_id"]
+
+        calls: list[str] = []
+
+        def flaky_roadmap(prompt: str, **kwargs) -> str:
+            calls.append(prompt)
+            if "roadmap_steps" in prompt and len([c for c in calls if "roadmap_steps" in c]) == 1:
+                raise AITimeoutError("transient timeout")
+            return _mock_ai_router(prompt, **kwargs)
+
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.side_effect = flaky_roadmap
+            mock_factory.return_value = mock_provider
+
+            # Run analysis first so persisted skill gaps exist
+            assert client.post(f"/api/analysis/readiness/{resume_id}/{job_id}", headers=hdr).status_code == 200
+            calls.clear()
+
+            # Roadmap generation should reuse saved gaps (no resume/JD re-extraction calls), retry once on timeout, and persist cleanly
+            rm = client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr)
+            assert rm.status_code == 200
+            assert len(rm.json()) == 2
+            assert all("roadmap_steps" in c for c in calls)
+            assert len(calls) == 2
+
+            # Calling again replaces rows cleanly without duplicates
+            rm2 = client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr)
+            assert rm2.status_code == 200
+            saved = client.get(f"/api/roadmap?job_id={job_id}", headers=hdr).json()
+            assert len(saved) == 2
