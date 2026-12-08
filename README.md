@@ -29,7 +29,7 @@ AI-powered career readiness, resume analysis, skill-gap detection, personalized 
    ```
 
 4. **Configure environment variables:**
-   Copy `.env.example` to `.env` and fill in your `SECRET_KEY`, `AI_PROVIDER` (`gemini`, `groq`, or `openrouter`), and the corresponding API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`). For PostgreSQL, set `DATABASE_URL` to your connection string; `SKILLORA_DATABASE_URL` is also supported and takes precedence. Without either variable, the backend uses the local `Skillora.db` SQLite file. Never commit `.env` or API keys.
+   Copy `.env.example` to `.env` and fill in your `SECRET_KEY`, `AI_PROVIDER` (`gemini`, `groq`, or `openrouter`), and the corresponding API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`). For PostgreSQL, set `DATABASE_URL` to your connection string; `SKILLORA_DATABASE_URL` is also supported and takes precedence. Without either variable, the backend uses the local `Skillora.db` SQLite file. On startup, the app creates missing tables from its SQLAlchemy models; this does not migrate existing tables. Never commit `.env` or API keys.
 
 5. **Run the backend server:**
    ```bash
