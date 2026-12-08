@@ -1,6 +1,6 @@
 # Skillora — Discover Your Skills, Define Your Future
 
-AI-powered career readiness, resume analysis, skill-gap detection, personalized learning roadmaps, and interview practice backend built with FastAPI, SQLAlchemy, SQLite, and Cloud AI providers (Gemini, Groq, OpenRouter).
+AI-powered career readiness, resume analysis, skill-gap detection, personalized learning roadmaps, and interview practice backend built with FastAPI, SQLAlchemy, SQLite or PostgreSQL, and Cloud AI providers (Gemini, Groq, OpenRouter).
 
 ## Setup Instructions
 
@@ -29,7 +29,7 @@ AI-powered career readiness, resume analysis, skill-gap detection, personalized 
    ```
 
 4. **Configure environment variables:**
-   Copy `.env.example` to `.env` and fill in your `SECRET_KEY`, `AI_PROVIDER` (`gemini`, `groq`, or `openrouter`), and the corresponding API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`). Never commit `.env` or API keys.
+   Copy `.env.example` to `.env` and fill in your `SECRET_KEY`, `AI_PROVIDER` (`gemini`, `groq`, or `openrouter`), and the corresponding API key (`GEMINI_API_KEY`, `GROQ_API_KEY`, or `OPENROUTER_API_KEY`). For PostgreSQL, set `DATABASE_URL` to your connection string; `SKILLORA_DATABASE_URL` is also supported and takes precedence. Without either variable, the backend uses the local `Skillora.db` SQLite file. Never commit `.env` or API keys.
 
 5. **Run the backend server:**
    ```bash
