@@ -1,8 +1,11 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Depends, HTTPException, status, UploadFile, File, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
-from .database import get_db
+from .database import engine, get_db
+from .database_base import Base
 from . import models, schemas, auth
 from .dependencies import get_current_user
 from .ai.exceptions import (
@@ -43,6 +46,13 @@ from typing import Optional
 import json
 import datetime
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    Base.metadata.create_all(bind=engine)
+    yield
+
+
 app = FastAPI(
     title="Skillora API",
     version="1.0.0",
@@ -50,6 +60,7 @@ app = FastAPI(
         "Skillora — AI-Powered Career Readiness, Skill Gap Analysis, Learning Roadmap, "
         "and Interview Preparation Backend API."
     ),
+    lifespan=lifespan,
 )
 
 # Configure CORS
