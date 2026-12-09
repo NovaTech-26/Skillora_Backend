@@ -10,10 +10,10 @@ from pathlib import Path
 from typing import Optional
 from fastapi import Depends
 from sqlalchemy.orm import Session
-from backend.app.database import get_db
+from ..database import get_db
 
 # Import AI module components
-from backend.app.ai.integration import (
+from ..ai.integration import (
     extract_resume_information,
     analyze_job_description,
     match_resume_to_job,
@@ -22,13 +22,13 @@ from backend.app.ai.integration import (
     generate_interview_questions,
     evaluate_interview_answer,
 )
-from backend.app.ai.schemas.ai_schemas import (
+from ..ai.schemas.ai_schemas import (
     ResumeExtractionResponse,
     JobAnalysisResponse,
 )
-from backend.app.ai.schemas.skill_match_schemas import SkillMatchResponse
-from backend.app.ai.schemas.career_score_schemas import CareerScoreResponse
-from backend.app.ai.schemas.day6_schemas import (
+from ..ai.schemas.skill_match_schemas import SkillMatchResponse
+from ..ai.schemas.career_score_schemas import CareerScoreResponse
+from ..ai.schemas.day6_schemas import (
     LearningRoadmapRequest,
     LearningRoadmapResponse,
     InterviewQuestionsRequest,
@@ -36,23 +36,23 @@ from backend.app.ai.schemas.day6_schemas import (
     InterviewEvaluationRequest,
     InterviewEvaluationResponse,
 )
-from backend.app.ai.services.roadmap_generator import (
+from ..ai.services.roadmap_generator import (
     generate_learning_roadmap as _generate_roadmap_from_request,
 )
-from backend.app.ai.services.interview_service import (
+from ..ai.services.interview_service import (
     generate_interview_questions as _generate_interview_questions_with_request,
     evaluate_interview_answer as _evaluate_interview_answer_with_request,
 )
 
 # Import backend models and schemas
-from backend.app import models, schemas
-from backend.app.services.file_service import (
+from .. import models, schemas
+from .file_service import (
     ResumeExtractionError,
     extract_text_from_resume_bytes,
     read_and_extract_resume_text,
     validate_resume_text,
 )
-from backend.app.services.job_service import get_accessible_job_role
+from .job_service import get_accessible_job_role
 
 
 class AIIntegrationService:

@@ -5,7 +5,7 @@ import json
 from typing import Any, Optional
 from sqlalchemy.orm import Session
 
-from backend.app import models, schemas
+from .. import models, schemas
 
 
 def _now_iso() -> str:

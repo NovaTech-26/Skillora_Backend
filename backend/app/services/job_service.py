@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from backend.app import models, schemas
+from .. import models, schemas
 
 
 DEFAULT_JOB_ROLES = [
