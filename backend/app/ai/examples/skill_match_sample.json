@@ -1,0 +1,67 @@
+{
+  "input_resume_extraction": {
+    "technical_skills": [
+      { "skill_name": "Python", "evidence": "Expert proficiency in Python and FastAPI", "category": "technical" },
+      { "skill_name": "FastAPI", "evidence": "Built RESTful APIs with FastAPI", "category": "technical" },
+      { "skill_name": "Docker", "evidence": "Containerized applications using Docker", "category": "tool" },
+      { "skill_name": "Git", "evidence": "Version control with Git", "category": "tool" },
+      { "skill_name": "PostgreSQL", "evidence": "Database design with PostgreSQL", "category": "technical" }
+    ],
+    "tools_technologies": [
+      { "skill_name": "AWS", "evidence": "EC2 and S3 experience", "category": "tool" }
+    ],
+    "soft_skills": [
+      { "skill_name": "Communication", "evidence": "Team communication and presentations", "category": "soft" }
+    ],
+    "missing_information": ["Salary expectations"]
+  },
+  "input_job_analysis": {
+    "job_title": "Senior Python Developer",
+    "company_summary": "AI-powered career platform",
+    "required_technical_skills": [
+      { "skill_name": "Python", "evidence": "Expert proficiency in Python", "is_required": true, "category": "technical" },
+      { "skill_name": "FastAPI", "evidence": "Experience with FastAPI framework", "is_required": true, "category": "technical" },
+      { "skill_name": "Docker", "evidence": "Containerization experience", "is_required": true, "category": "tool" },
+      { "skill_name": "Kubernetes", "evidence": "Container orchestration required", "is_required": true, "category": "tool" }
+    ],
+    "preferred_technical_skills": [
+      { "skill_name": "GraphQL", "evidence": "Experience with APIs", "is_required": false, "category": "technical" }
+    ],
+    "soft_skills": [
+      { "skill_name": "Communication", "evidence": "Strong communication skills", "is_required": true, "category": "soft" }
+    ],
+    "tools_technologies": [
+      { "skill_name": "Git", "evidence": "Version control with Git", "is_required": true, "category": "tool" }
+    ],
+    "important_qualifications": [],
+    "missing_information": ["Salary range"]
+  },
+  "output_skill_match": {
+    "match_score": 71.4,
+    "skill_evaluations": [
+      { "skill_name": "Python", "status": "matched", "priority": "high", "evidence": "Expert proficiency in Python and FastAPI", "explanation": "Resume evidence supports Python: Expert proficiency in Python and FastAPI", "is_required": true, "category": "technical" },
+      { "skill_name": "FastAPI", "status": "matched", "priority": "high", "evidence": "Built RESTful APIs with FastAPI", "explanation": "Resume evidence supports FastAPI: Built RESTful APIs with FastAPI", "is_required": true, "category": "technical" },
+      { "skill_name": "Docker", "status": "matched", "priority": "high", "evidence": "Containerized applications using Docker", "explanation": "Resume evidence supports Docker: Containerized applications using Docker", "is_required": true, "category": "tool" },
+      { "skill_name": "Kubernetes", "status": "missing", "priority": "high", "evidence": null, "explanation": "No resume evidence for Kubernetes", "is_required": true, "category": "tool" },
+      { "skill_name": "GraphQL", "status": "missing", "priority": "medium", "evidence": null, "explanation": "No resume evidence for GraphQL", "is_required": false, "category": "technical" },
+      { "skill_name": "Communication", "status": "matched", "priority": "high", "evidence": "Team communication and presentations", "explanation": "Resume evidence supports Communication: Team communication and presentations", "is_required": true, "category": "soft" },
+      { "skill_name": "Git", "status": "matched", "priority": "high", "evidence": "Version control with Git", "explanation": "Resume evidence supports Git: Version control with Git", "is_required": true, "category": "tool" }
+    ],
+    "summary": {
+      "total_job_skills": 7,
+      "matched_skills": 5,
+      "partially_matched_skills": 0,
+      "missing_skills": 2,
+      "required_skills_matched": 5,
+      "required_skills_missing": 1,
+      "preferred_skills_matched": 0,
+      "preferred_skills_missing": 1
+    },
+    "strengths": ["Python", "FastAPI", "Docker", "Communication", "Git"],
+    "weaknesses": ["Kubernetes"],
+    "recommendations": [
+      "Address 1 missing required skill(s): Kubernetes",
+      "Consider developing experience in 1 preferred skill(s)"
+    ]
+  }
+}

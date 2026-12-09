@@ -1,0 +1,438 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "DM Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-gold-300: #FDE047;
+  --color-gold-400: #FACC15;
+  --color-gold-500: #F5B82E;
+  --color-gold-600: #D99B0E;
+  --color-gold-700: #A16207;
+}
+
+@layer base {
+  :root {
+    --surface-canvas: #FAF8F3;
+    --surface-card: #FFFFFF;
+    --surface-subtle: #F3EFE6;
+    --border-hairline: #E4DDD0;
+    --text-primary: #171512;
+    --text-secondary: #5C5549;
+    --text-muted: #787062;
+    --accent-gold: #D99B0E;
+    --accent-gold-ink: #8C5E00;
+  }
+
+  .dark {
+    --surface-canvas: #0C0B09;
+    --surface-card: #14120F;
+    --surface-subtle: #1B1813;
+    --border-hairline: #29241D;
+    --text-primary: #F7F4ED;
+    --text-secondary: #B5AEA1;
+    --text-muted: #8C8578;
+    --accent-gold: #F5B82E;
+    --accent-gold-ink: #FACC15;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: light;
+  }
+
+  html.dark {
+    color-scheme: dark;
+  }
+
+  body {
+    background-color: var(--surface-canvas);
+    color: var(--text-primary);
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth GPU-composited continuous marquee for the rolling job-title banner */
+@keyframes skillora-marquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.skillora-marquee-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation: skillora-marquee 34s linear infinite;
+}
+
+.skillora-marquee-group:hover .skillora-marquee-track,
+.skillora-marquee-group:focus-within .skillora-marquee-track {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skillora-marquee-track {
+    animation: none;
+    transform: none;
+  }
+  .skillora-explore-stroke,
+  .skillora-explore-stroke-alt,
+  .skillora-gs-btn:hover,
+  .skillora-gs-btn:hover .skillora-gs-letter {
+    animation: none;
+  }
+  .skillora-theme-slider,
+  .skillora-theme-slider::before,
+  .skillora-neo-card,
+  .skillora-neo-btn {
+    transition: none;
+  }
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+/* Explore Button — Smooth animated hand-drawn circular outline */
+@keyframes skillora-orbit-stroke {
+  0% {
+    stroke-dashoffset: 0;
+  }
+  100% {
+    stroke-dashoffset: -420;
+  }
+}
+
+.skillora-explore-stroke {
+  stroke-dasharray: 290 130;
+  stroke-dashoffset: 0;
+  animation: skillora-orbit-stroke 9s linear infinite;
+  transition: stroke-opacity 200ms ease, stroke-width 200ms ease;
+}
+
+.skillora-explore-btn:hover .skillora-explore-stroke,
+.skillora-explore-btn:focus-visible .skillora-explore-stroke {
+  animation-duration: 4.5s;
+}
+
+.skillora-explore-stroke-alt {
+  stroke-dasharray: 180 240;
+  stroke-dashoffset: -90;
+  animation: skillora-orbit-stroke 14s linear infinite reverse;
+}
+
+/* TASK 1: Animated-Letter "GET STARTED" Button (inspired by Uiverse mamyapro123/great-insect-26, adapted strictly to Skillora Yellow/Gold + Black palette) */
+@keyframes skillora-gs-wobble {
+  0% {
+    transform: rotate(-1.3deg) scale(1.015);
+  }
+  100% {
+    transform: rotate(1.3deg) scale(1.015);
+  }
+}
+
+@keyframes skillora-gs-letter-bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  45% {
+    transform: translateY(-4px);
+  }
+}
+
+.skillora-gs-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 204px;
+  height: 54px;
+  padding: 0 26px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  z-index: 1;
+  transition: transform 180ms cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.skillora-gs-btn:hover {
+  animation: skillora-gs-wobble 0.42s ease-in-out infinite alternate;
+}
+
+.skillora-gs-btn:active {
+  animation: none;
+  transform: scale(0.95) translateY(4px);
+}
+
+.skillora-gs-bg {
+  position: absolute;
+  inset: 0;
+  background: #F5B82E;
+  border: 2.5px solid #0C0B09;
+  border-radius: 240px 14px 215px 14px / 14px 215px 14px 240px;
+  box-shadow:
+    3px 3px 0px #0C0B09,
+    6px 6px 0px #D99B0E,
+    9px 9px 0px #0C0B09;
+  z-index: 1;
+  overflow: hidden;
+  transition:
+    box-shadow 180ms cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    background-color 180ms ease;
+}
+
+.dark .skillora-gs-bg {
+  border-color: #0C0B09;
+  box-shadow:
+    3px 3px 0px #0C0B09,
+    6px 6px 0px rgba(245, 184, 46, 0.78),
+    8px 8px 0px #29241D;
+}
+
+.skillora-gs-btn:hover .skillora-gs-bg {
+  background: #FACC15;
+}
+
+.skillora-gs-btn:active .skillora-gs-bg {
+  box-shadow:
+    1px 1px 0px #0C0B09,
+    3px 3px 0px #D99B0E,
+    4px 4px 0px #0C0B09;
+}
+
+.dark .skillora-gs-btn:active .skillora-gs-bg {
+  box-shadow:
+    1px 1px 0px #0C0B09,
+    3px 3px 0px rgba(245, 184, 46, 0.72),
+    4px 4px 0px #29241D;
+}
+
+.skillora-gs-shine {
+  position: absolute;
+  top: 6px;
+  left: 14px;
+  width: 38px;
+  height: 9px;
+  background: #FFF9E6;
+  border: 1.5px solid #0C0B09;
+  border-radius: 240px 14px 215px 14px / 14px 215px 14px 240px;
+  transform: rotate(-4deg);
+  opacity: 0.85;
+  z-index: 2;
+  pointer-events: none;
+  transition: transform 220ms ease, opacity 220ms ease;
+}
+
+.skillora-gs-btn:hover .skillora-gs-shine {
+  transform: rotate(-2deg) translateX(6px);
+  opacity: 0.95;
+}
+
+.skillora-gs-letter {
+  display: inline-block;
+  transition: transform 180ms ease;
+}
+
+.skillora-gs-btn:hover .skillora-gs-letter {
+  animation: skillora-gs-letter-bounce 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation-delay: calc(var(--i) * 32ms);
+}
+
+/* TASK 2: Scoped Neobrutalist Window Card (inspired by Uiverse vaibhavchandranv/swift-ladybug-51, adapted strictly to Skillora Yellow/Gold + Black palette) */
+.skillora-neo-card {
+  width: 100%;
+  border-radius: 10px;
+  border: 3px solid #0C0B09;
+  background-color: #FFFFFF;
+  box-shadow: 8px 8px 0px 0px #0C0B09;
+  overflow: hidden;
+  transition:
+    transform 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.dark .skillora-neo-card {
+  border-color: #F5B82E;
+  background-color: #14120F;
+  box-shadow: 8px 8px 0px 0px rgba(245, 184, 46, 0.88);
+}
+
+.skillora-neo-card:hover {
+  transform: translate(-4px, -4px);
+  box-shadow: 12px 12px 0px 0px #0C0B09;
+}
+
+.dark .skillora-neo-card:hover {
+  box-shadow: 12px 12px 0px 0px #F5B82E;
+}
+
+.skillora-neo-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 11px 18px;
+  background-color: #F5B82E;
+  color: #0C0B09;
+  border-bottom: 3px solid #0C0B09;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.dark .skillora-neo-head {
+  border-bottom-color: #F5B82E;
+}
+
+.skillora-neo-content {
+  padding: 24px;
+}
+
+@media (min-width: 640px) {
+  .skillora-neo-content {
+    padding: 28px;
+  }
+}
+
+.skillora-neo-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 54px;
+  padding: 0 22px;
+  border-radius: 8px;
+  border: 2.5px solid #0C0B09;
+  background-color: #FAF8F3;
+  color: #0C0B09;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 3px 3px 0px 0px #0C0B09;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 160ms ease;
+}
+
+.dark .skillora-neo-btn {
+  border-color: #F5B82E;
+  background-color: #1B1813;
+  color: #F7F4ED;
+  box-shadow: 3px 3px 0px 0px rgba(245, 184, 46, 0.85);
+}
+
+.skillora-neo-btn:hover {
+  transform: translate(-1.5px, -1.5px);
+  background-color: #F3EFE6;
+  box-shadow: 4.5px 4.5px 0px 0px #0C0B09;
+}
+
+.dark .skillora-neo-btn:hover {
+  background-color: #242018;
+  box-shadow: 4.5px 4.5px 0px 0px #F5B82E;
+}
+
+.skillora-neo-btn:active {
+  transform: translate(2px, 2px);
+  box-shadow: 1px 1px 0px 0px #0C0B09;
+}
+
+.dark .skillora-neo-btn:active {
+  box-shadow: 1px 1px 0px 0px #F5B82E;
+}
+
+/* Dark/Light Theme Switch — Inspired by Alex Ruiz (splendid-liger-23) adapted to Skillora palette */
+.skillora-theme-switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 56px;
+  height: 32px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.skillora-theme-switch input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  z-index: 2;
+  cursor: pointer;
+}
+
+.skillora-theme-slider {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 9999px;
+  pointer-events: none;
+  background-color: #181511;
+  border: 1px solid #352E22;
+  transition: background-color 320ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 320ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skillora-theme-slider::before {
+  content: "";
+  position: absolute;
+  height: 22px;
+  width: 22px;
+  border-radius: 50%;
+  left: 4px;
+  top: 4px;
+  background-color: #181511;
+  box-shadow: inset 8px -4px 0px 0px #F5B82E;
+  transition:
+    transform 360ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 320ms ease,
+    box-shadow 360ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.skillora-theme-switch input:checked + .skillora-theme-slider {
+  background-color: #EFE9DC;
+  border-color: #D5C8B2;
+}
+
+.skillora-theme-switch input:checked + .skillora-theme-slider::before {
+  transform: translateX(24px);
+  background-color: #EFE9DC;
+  box-shadow: inset 15px -4px 0px 15px #D99B0E;
+}
+
+.skillora-theme-switch input:focus-visible + .skillora-theme-slider {
+  outline: 2px solid #F5B82E;
+  outline-offset: 2px;
+}
+
+.skillora-theme-switch:hover .skillora-theme-slider {
+  border-color: #D99B0E;
+}
+
+.dark .skillora-theme-switch:hover .skillora-theme-slider {
+  border-color: rgba(245, 184, 46, 0.7);
+}
+

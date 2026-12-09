@@ -1,0 +1,179 @@
+{
+  "input_learning_roadmap_request": {
+    "missing_skills": ["Kubernetes", "GraphQL"],
+    "partially_matched_skills": ["Docker"],
+    "job_title": "Senior Backend Engineer",
+    "current_skill_level": "intermediate",
+    "provider_override": "gemini"
+  },
+  "output_learning_roadmap": {
+    "job_title": "Senior Backend Engineer",
+    "total_skills": 3,
+    "total_steps": 7,
+    "estimated_total_hours": 29.0,
+    "roadmap_steps": [
+      {
+        "skill_name": "Kubernetes",
+        "step_order": 1,
+        "learning_objective": "Understand Kubernetes architecture, core components, and basic kubectl commands",
+        "estimated_duration_hours": 6.0,
+        "resources": [
+          {
+            "title": "Kubernetes Official Documentation - Concepts",
+            "url": "https://kubernetes.io/docs/concepts/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Kubernetes Basics Interactive Tutorial",
+            "url": "https://kubernetes.io/docs/tutorials/kubernetes-basics/",
+            "resource_type": "course",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["Docker fundamentals", "Container concepts", "YAML basics"]
+      },
+      {
+        "skill_name": "Kubernetes",
+        "step_order": 2,
+        "learning_objective": "Deploy, manage, and scale applications using Deployments, Services, and ConfigMaps",
+        "estimated_duration_hours": 8.0,
+        "resources": [
+          {
+            "title": "Kubernetes Deployments Guide",
+            "url": "https://kubernetes.io/docs/concepts/workloads/controllers/deployment/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Kubernetes Services and Networking",
+            "url": "https://kubernetes.io/docs/concepts/services-networking/service/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Kubernetes Practice - Katacoda Scenarios",
+            "url": "https://www.katacoda.com/courses/kubernetes",
+            "resource_type": "practice",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["Kubernetes basics (step 1)"]
+      },
+      {
+        "skill_name": "Kubernetes",
+        "step_order": 3,
+        "learning_objective": "Configure persistent storage, secrets, and implement monitoring with Prometheus",
+        "estimated_duration_hours": 6.0,
+        "resources": [
+          {
+            "title": "Kubernetes Persistent Volumes",
+            "url": "https://kubernetes.io/docs/concepts/storage/persistent-volumes/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Prometheus Operator for Kubernetes Monitoring",
+            "url": "https://prometheus-operator.dev/",
+            "resource_type": "documentation",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["Kubernetes deployments and services (step 2)"]
+      },
+      {
+        "skill_name": "GraphQL",
+        "step_order": 1,
+        "learning_objective": "Learn GraphQL schema design, queries, mutations, and basic resolver patterns",
+        "estimated_duration_hours": 4.0,
+        "resources": [
+          {
+            "title": "GraphQL Official Tutorial - Learning GraphQL",
+            "url": "https://graphql.org/learn/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "How to GraphQL - Fullstack Tutorial",
+            "url": "https://www.howtographql.com/",
+            "resource_type": "course",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["REST API concepts", "JSON", "HTTP basics"]
+      },
+      {
+        "skill_name": "GraphQL",
+        "step_order": 2,
+        "learning_objective": "Implement GraphQL server with Apollo/Strawberry, handle authentication, and optimize with DataLoader",
+        "estimated_duration_hours": 5.0,
+        "resources": [
+          {
+            "title": "Strawberry GraphQL Documentation (Python)",
+            "url": "https://strawberry.rocks/docs/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "GraphQL DataLoader Pattern",
+            "url": "https://github.com/graphql/dataloader",
+            "resource_type": "article",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["GraphQL basics (step 1)", "Python async/await"]
+      },
+      {
+        "skill_name": "Docker",
+        "step_order": 1,
+        "learning_objective": "Strengthen Docker knowledge: multi-stage builds, build optimization, and security best practices",
+        "estimated_duration_hours": 3.0,
+        "resources": [
+          {
+            "title": "Docker Multi-stage Builds Documentation",
+            "url": "https://docs.docker.com/build/building/multi-stage/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Docker Security Best Practices",
+            "url": "https://docs.docker.com/engine/security/",
+            "resource_type": "documentation",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["Basic Docker experience (partially matched)"]
+      },
+      {
+        "skill_name": "Docker",
+        "step_order": 2,
+        "learning_objective": "Master Docker Compose for local development and CI/CD integration",
+        "estimated_duration_hours": 3.0,
+        "resources": [
+          {
+            "title": "Docker Compose Specification",
+            "url": "https://docs.docker.com/compose/compose-file/",
+            "resource_type": "documentation",
+            "is_free": true
+          },
+          {
+            "title": "Docker in CI/CD Pipelines",
+            "url": "https://docs.docker.com/ci-cd/",
+            "resource_type": "article",
+            "is_free": true
+          }
+        ],
+        "status": "pending",
+        "prerequisites": ["Docker optimization (step 1)"]
+      }
+    ],
+    "generated_at": "2026-12-03T10:00:00Z",
+    "disclaimer": "This roadmap is AI-generated guidance. Resource URLs should be verified. Adjust pacing to your learning style."
+  }
+}

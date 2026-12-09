@@ -1,0 +1,33 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Database
+*.db
+*.db.*
+*.sqlite
+*.sql
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+dist/
+build/
+__pycache__/
+*.py[cod]
+
+# Vercel
+.vercel/
+
+# Uploads
+uploads/
+tmp/
+*.tmp
+*.log

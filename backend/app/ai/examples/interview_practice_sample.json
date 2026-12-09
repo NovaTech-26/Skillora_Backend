@@ -1,0 +1,103 @@
+{
+  "input_interview_questions_request": {
+    "job_title": "Senior Backend Engineer",
+    "job_description": "We are looking for a Senior Backend Engineer with 5+ years experience in Python, FastAPI, PostgreSQL, Docker, and Kubernetes. Experience with GraphQL and Redis is a plus. Responsibilities include designing scalable APIs, optimizing database performance, and mentoring junior engineers.",
+    "candidate_skills": ["Python", "FastAPI", "PostgreSQL", "Docker"],
+    "missing_skills": ["Kubernetes", "GraphQL", "Redis"],
+    "num_questions": 3,
+    "categories": ["Technical", "Behavioral", "Situational"],
+    "provider_override": "gemini"
+  },
+  "output_interview_questions": {
+    "job_title": "Senior Backend Engineer",
+    "questions": [
+      {
+        "question_id": 1,
+        "question": "Describe how you would design a scalable, production-ready rate limiter for a high-traffic microservices architecture using FastAPI and Redis.",
+        "category": "Technical",
+        "difficulty": "Hard",
+        "expected_answer_points": [
+          "Token bucket or sliding window log algorithm choice",
+          "Distributed Redis implementation with atomic operations (Lua scripts)",
+          "Handling high concurrency and race conditions",
+          "Graceful degradation and fallback mechanisms"
+        ],
+        "skill_tags": ["System Design", "Redis", "FastAPI", "Distributed Systems"],
+        "follow_up_hints": [
+          "How would you handle rate limiting across multiple regions?",
+          "What metrics would you monitor for rate limiter health?"
+        ]
+      },
+      {
+        "question_id": 2,
+        "question": "Tell me about a time when you had to debug a critical, intermittent performance bottleneck in a production database query under high load.",
+        "category": "Behavioral",
+        "difficulty": "Medium",
+        "expected_answer_points": [
+          "STAR method structure (Situation, Task, Action, Result)",
+          "Use of profiling tools, query execution plans (EXPLAIN ANALYZE)",
+          "Root cause identification (missing index, lock contention)",
+          "Stakeholder communication and preventive measures"
+        ],
+        "skill_tags": ["Debugging", "PostgreSQL", "Performance Optimization", "Communication"],
+        "follow_up_hints": [
+          "How did you prevent regression after fixing the query?",
+          "What metrics alerted you to the performance issue?"
+        ]
+      },
+      {
+        "question_id": 3,
+        "question": "Suppose you are leading the technical migration of a monolithic FastAPI service to Kubernetes containers, but a senior team member strongly opposes containerization due to operational complexity. How would you handle this situation?",
+        "category": "Situational",
+        "difficulty": "Medium",
+        "expected_answer_points": [
+          "Empathetic listening and acknowledging valid operational concerns",
+          "Data-driven discussion and proof-of-concept (PoC)",
+          "Balancing velocity with operational maturity",
+          "Collaborative decision-making and gradual rollout strategy"
+        ],
+        "skill_tags": ["Leadership", "Kubernetes", "Conflict Resolution", "Team Management"],
+        "follow_up_hints": [
+          "What specific concerns would you address in the PoC?",
+          "How would you ensure the rest of the team is trained?"
+        ]
+      }
+    ],
+    "total_questions": 3,
+    "categories_covered": ["Technical", "Behavioral", "Situational"],
+    "disclaimer": "Questions are AI-generated for practice. Actual interview questions may differ."
+  },
+  "input_interview_evaluation_request": {
+    "question": "Describe how you would design a scalable, production-ready rate limiter for a high-traffic microservices architecture using FastAPI and Redis.",
+    "candidate_answer": "I would use a token bucket algorithm with Redis. Each client gets a key in Redis with their token count and last refill timestamp. When a request arrives, we check tokens and refill if needed. To avoid race conditions, we can use Redis transactions or MULTI/EXEC. In FastAPI, we can implement this as a dependency middleware that checks Redis before letting the request hit the endpoint.",
+    "job_title": "Senior Backend Engineer",
+    "expected_answer_points": [
+      "Token bucket or sliding window log algorithm choice",
+      "Distributed implementation with Redis",
+      "Handling high concurrency and race conditions",
+      "Graceful degradation and fallback mechanisms"
+    ],
+    "category": "Technical",
+    "provider_override": "gemini"
+  },
+  "output_interview_evaluation": {
+    "score": 82.5,
+    "feedback": "Strong foundational answer demonstrating solid understanding of token bucket algorithm and Redis integration via FastAPI dependency middleware. Addressed race conditions with Redis transactions, though Lua scripts or Redis sorted sets (sliding window) provide even higher accuracy.",
+    "strengths": [
+      "Clear explanation of token bucket state in Redis",
+      "Practical implementation pattern using FastAPI dependency middleware",
+      "Addressed race condition concurrency challenge"
+    ],
+    "missing_concepts": [
+      "Lua scripting for atomic check-and-update operations",
+      "Sliding window log algorithm alternatives for burst smoothing",
+      "Fallback strategy if Redis cluster experiences outage"
+    ],
+    "improvement_suggestions": [
+      "Study Redis Lua scripting for atomic rate limiting without race condition overhead",
+      "Compare token bucket vs. sliding window rate limiting algorithms for API fairness",
+      "Design a fallback mechanism (e.g., in-memory local cache or fail-open) for Redis outages"
+    ],
+    "disclaimer": "This score is an AI estimate for practice purposes only. It is not an objective measure of interview performance."
+  }
+}
