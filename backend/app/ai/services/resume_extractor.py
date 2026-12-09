@@ -1,8 +1,28 @@
-import json
+import logging
 from typing import Optional
 from ..providers.factory import ProviderFactory
 from ..schemas.ai_schemas import ResumeExtractionRequest, ResumeExtractionResponse
 from ..exceptions import MalformedResponseError
+from .json_utils import (
+    coerce_optional_year,
+    coerce_str_list,
+    ensure_list_fields,
+    parse_json_object,
+)
+
+logger = logging.getLogger(__name__)
+
+_RESUME_LIST_FIELDS = (
+    "technical_skills",
+    "soft_skills",
+    "tools_technologies",
+    "education",
+    "work_experience",
+    "internships",
+    "projects",
+    "certifications",
+    "missing_information",
+)
 
 def extract_resume_information(
     resume_text: str,
@@ -64,23 +84,21 @@ RESUME TEXT:
         prompt=prompt,
         system_prompt=system_prompt,
         temperature=0.1,
+        max_tokens=8192,
         response_format={"type": "json_object"}
     )
 
     try:
-        cleaned = raw_response.strip()
-        if cleaned.startswith("```json"):
-            cleaned = cleaned[7:]
-        elif cleaned.startswith("```"):
-            cleaned = cleaned[3:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
-        data = json.loads(cleaned.strip())
-    except Exception as e:
-        raise MalformedResponseError(f"Failed to parse resume extraction JSON: {e}. Raw: {raw_response}")
+        data = parse_json_object(raw_response, "resume extraction")
+    except MalformedResponseError as exc:
+        if "must be a JSON object" in str(exc):
+            raise MalformedResponseError("Resume extraction response must be a JSON object.") from exc
+        logger.warning("Resume extraction JSON parse failed: %s", exc)
+        raise MalformedResponseError(f"Failed to parse resume extraction JSON: {exc}. Raw: {raw_response}") from exc
 
-    if not isinstance(data, dict):
-        raise MalformedResponseError("Resume extraction response must be a JSON object.")
+    ensure_list_fields(data, _RESUME_LIST_FIELDS)
+    if isinstance(data.get("missing_information"), list):
+        data["missing_information"] = coerce_str_list(data["missing_information"])
 
     # Normalize common LLM field variations without inventing facts
     for list_key, default_cat in (
@@ -94,26 +112,93 @@ RESUME TEXT:
             for item in items:
                 if isinstance(item, dict):
                     item = dict(item)
-                    if "skill_name" not in item:
+                    if "skill_name" not in item or item.get("skill_name") is None:
                         item["skill_name"] = item.pop("skill", None) or item.pop("name", None) or ""
-                    item.setdefault("category", default_cat)
-                    if item.get("skill_name"):
+                    if not item.get("category"):
+                        item["category"] = default_cat
+                    if isinstance(item.get("evidence"), list):
+                        item["evidence"] = ", ".join(coerce_str_list(item["evidence"])) or None
+                    if isinstance(item.get("skill_name"), str) and item["skill_name"].strip():
+                        item["skill_name"] = item["skill_name"].strip()
                         normalized_items.append(item)
                 elif isinstance(item, str) and item.strip():
                     normalized_items.append({"skill_name": item.strip(), "evidence": None, "category": default_cat})
             data[list_key] = normalized_items
 
-    for exp_key in ("work_experience", "internships"):
+    if isinstance(data.get("education"), list):
+        normalized_edu = []
+        for entry in data["education"]:
+            if isinstance(entry, str) and entry.strip():
+                normalized_edu.append({"degree": entry.strip()})
+            elif isinstance(entry, dict):
+                entry = dict(entry)
+                if not entry.get("degree"):
+                    if entry.get("institution") or entry.get("details"):
+                        entry["degree"] = "Not specified"
+                    else:
+                        continue
+                if "graduation_year" in entry:
+                    entry["graduation_year"] = coerce_optional_year(entry.get("graduation_year"))
+                normalized_edu.append(entry)
+        data["education"] = normalized_edu
+
+    for exp_key, default_is_internship in (("work_experience", False), ("internships", True)):
         entries = data.get(exp_key)
         if isinstance(entries, list):
+            normalized_exp = []
             for entry in entries:
                 if isinstance(entry, dict):
+                    entry = dict(entry)
                     if not entry.get("company"):
                         entry["company"] = "Not specified"
                     if not entry.get("title"):
                         entry["title"] = "Not specified"
+                    if entry.get("is_internship") is None:
+                        entry["is_internship"] = default_is_internship
+                    if "technologies" in entry:
+                        entry["technologies"] = coerce_str_list(entry.get("technologies"))
+                    for str_field in ("start_date", "end_date"):
+                        val = entry.get(str_field)
+                        if isinstance(val, (int, float)) and not isinstance(val, bool):
+                            entry[str_field] = str(int(val))
+                    normalized_exp.append(entry)
+            data[exp_key] = normalized_exp
+
+    if isinstance(data.get("projects"), list):
+        normalized_proj = []
+        for entry in data["projects"]:
+            if isinstance(entry, str) and entry.strip():
+                normalized_proj.append({"name": entry.strip()})
+            elif isinstance(entry, dict):
+                entry = dict(entry)
+                if not entry.get("name"):
+                    if entry.get("description") or entry.get("technologies"):
+                        entry["name"] = "Untitled Project"
+                    else:
+                        continue
+                if "technologies" in entry:
+                    entry["technologies"] = coerce_str_list(entry.get("technologies"))
+                normalized_proj.append(entry)
+        data["projects"] = normalized_proj
+
+    if isinstance(data.get("certifications"), list):
+        normalized_certs = []
+        for entry in data["certifications"]:
+            if isinstance(entry, str) and entry.strip():
+                normalized_certs.append({"name": entry.strip()})
+            elif isinstance(entry, dict):
+                entry = dict(entry)
+                if not entry.get("name"):
+                    continue
+                for str_field in ("date_obtained", "expiry_date"):
+                    val = entry.get(str_field)
+                    if isinstance(val, (int, float)) and not isinstance(val, bool):
+                        entry[str_field] = str(int(val))
+                normalized_certs.append(entry)
+        data["certifications"] = normalized_certs
 
     try:
         return ResumeExtractionResponse(**data)
     except Exception as e:
+        logger.warning("Resume extraction schema validation failed: %s", e)
         raise MalformedResponseError(f"Resume extraction schema validation failed: {e}") from e

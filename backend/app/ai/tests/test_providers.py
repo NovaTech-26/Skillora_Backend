@@ -119,3 +119,129 @@ def test_provider_factory_nvidia_explicit():
         with patch("backend.app.ai.providers.factory.NvidiaProvider") as mock_nv:
             ProviderFactory.get_provider("nvidia")
             mock_nv.assert_called_once_with(api_key="test_key", model="nvidia/nemotron-3-ultra-550b-a55b")
+
+
+@patch("backend.app.ai.providers.gemini_provider.genai.Client")
+def test_gemini_thought_parts_and_json_response(mock_genai_client_class):
+    """Thinking parts are skipped and non-thought JSON text is returned cleanly."""
+    from google.genai import types
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                finish_reason=types.FinishReason.STOP,
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part(text="Internal reasoning about the resume...", thought=True),
+                        types.Part(text='{"technical_skills": []}'),
+                    ],
+                ),
+            )
+        ]
+    )
+    mock_genai_client_class.return_value = mock_client
+
+    provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
+    res = provider.generate_text("Extract", response_format={"type": "json_object"})
+    assert res == '{"technical_skills": []}'
+
+
+@patch("backend.app.ai.providers.gemini_provider.genai.Client")
+def test_gemini_max_tokens_thought_exhaustion_raises_malformed(mock_genai_client_class):
+    """Exhausting max_output_tokens during thinking must raise MalformedResponseError, not ProviderError."""
+    from google.genai import types
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                finish_reason=types.FinishReason.MAX_TOKENS,
+                content=types.Content(
+                    role="model",
+                    parts=[
+                        types.Part(text="Thinking consumed entire budget...", thought=True),
+                    ],
+                ),
+            )
+        ]
+    )
+    mock_genai_client_class.return_value = mock_client
+
+    provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
+    with pytest.raises(MalformedResponseError, match="MAX_TOKENS"):
+        provider.generate_text("Extract", response_format={"type": "json_object"})
+
+
+@patch("backend.app.ai.providers.gemini_provider.genai.Client")
+def test_gemini_max_tokens_truncated_json_raises_malformed(mock_genai_client_class):
+    """Truncated JSON output with finish_reason=MAX_TOKENS must raise MalformedResponseError."""
+    from google.genai import types
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                finish_reason=types.FinishReason.MAX_TOKENS,
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(text='{"technical_skills": [{"skill_name": "Py')],
+                ),
+            )
+        ]
+    )
+    mock_genai_client_class.return_value = mock_client
+
+    provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
+    with pytest.raises(MalformedResponseError, match="MAX_TOKENS"):
+        provider.generate_text("Extract", response_format={"type": "json_object"})
+
+
+@patch("backend.app.ai.providers.gemini_provider.genai.Client")
+def test_gemini_safety_and_function_call_raise_malformed(mock_genai_client_class):
+    """Blocked safety candidates and unexpected function_call responses raise MalformedResponseError."""
+    from google.genai import types
+
+    mock_client = MagicMock()
+    mock_genai_client_class.return_value = mock_client
+    provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
+
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[types.Candidate(finish_reason=types.FinishReason.SAFETY)]
+    )
+    with pytest.raises(MalformedResponseError, match="SAFETY"):
+        provider.generate_text("Extract")
+
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[
+            types.Candidate(
+                finish_reason=types.FinishReason.STOP,
+                content=types.Content(
+                    role="model",
+                    parts=[types.Part(function_call=types.FunctionCall(name="lookup", args={}))],
+                ),
+            )
+        ]
+    )
+    with pytest.raises(MalformedResponseError, match="function_call"):
+        provider.generate_text("Extract")
+
+
+@patch("backend.app.ai.providers.gemini_provider.genai.Client")
+def test_gemini_empty_candidates_prompt_feedback_raises_malformed(mock_genai_client_class):
+    """Empty candidate list with prompt_feedback block reason raises MalformedResponseError."""
+    from google.genai import types
+
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+        candidates=[],
+        prompt_feedback=types.GenerateContentResponsePromptFeedback(
+            block_reason=types.BlockedReason.SAFETY
+        ),
+    )
+    mock_genai_client_class.return_value = mock_client
+
+    provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
+    with pytest.raises(MalformedResponseError, match="SAFETY"):
+        provider.generate_text("Extract")

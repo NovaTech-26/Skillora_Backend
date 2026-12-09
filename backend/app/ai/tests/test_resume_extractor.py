@@ -495,3 +495,60 @@ class TestExtractResumeInformation:
 
         result = extract_resume_information(SAMPLE_RESUME)
         assert isinstance(result, ResumeExtractionResponse)
+
+    def test_null_lists_and_string_graduation_year_handled(self, mock_factory, mock_provider):
+        """Gemini responses with null optional lists, prose-wrapped JSON, and string years parse cleanly."""
+        payload = {
+            "technical_skills": [{"skill_name": "Python", "evidence": "Python (5 years)", "category": "technical"}],
+            "soft_skills": None,
+            "tools_technologies": None,
+            "education": [
+                {
+                    "degree": "B.Tech in Computer Science",
+                    "institution": "IIT Delhi",
+                    "graduation_year": "May 2025",
+                    "details": None,
+                },
+                {
+                    "degree": "M.Tech in AI",
+                    "institution": "IIT Delhi",
+                    "graduation_year": "Present",
+                    "details": None,
+                },
+            ],
+            "work_experience": [
+                {
+                    "title": "Backend Engineer",
+                    "company": "TechCorp",
+                    "start_date": 2023,
+                    "end_date": "Present",
+                    "is_internship": None,
+                    "description": "Built APIs",
+                    "technologies": None,
+                }
+            ],
+            "internships": None,
+            "projects": [{"name": "Skillora", "description": "AI backend", "technologies": "Python, FastAPI"}],
+            "certifications": None,
+            "missing_information": None,
+        }
+        mock_provider.generate_text.return_value = f"Here is the extracted JSON:\n{json.dumps(payload)}"
+
+        result = extract_resume_information(SAMPLE_RESUME)
+
+        assert result.soft_skills == []
+        assert result.internships == []
+        assert result.certifications == []
+        assert result.education[0].graduation_year == 2025
+        assert result.education[1].graduation_year is None
+        assert result.work_experience[0].technologies == []
+        assert result.work_experience[0].is_internship is False
+        assert result.projects[0].technologies == ["Python", "FastAPI"]
+        assert mock_provider.generate_text.call_args.kwargs.get("max_tokens") == 8192
+
+    def test_truncated_json_still_raises_malformed(self, mock_factory, mock_provider):
+        """Truncated JSON must still raise MalformedResponseError."""
+        mock_provider.generate_text.return_value = '{"technical_skills": [{"skill_name": "Py'
+
+        with pytest.raises(MalformedResponseError, match="Failed to parse resume extraction JSON"):
+            extract_resume_information(SAMPLE_RESUME)

@@ -680,3 +680,53 @@ class TestAnalyzeJobDescription:
 
         # Should be a validation error from Pydantic (ValueError or similar)
         assert "years_required" in str(exc_info.value).lower() or "years_preferred" in str(exc_info.value).lower() or "validation" in str(exc_info.value).lower() or "ge" in str(exc_info.value).lower()
+
+    def test_null_lists_and_evidence_case_punctuation_normalization(self, mock_factory, mock_provider):
+        """Valid Gemini job analysis with null arrays, string years, and case/quote differences succeeds."""
+        jd_with_unicode = (
+            "Senior Backend Engineer\n"
+            "Requirements: Bachelor\u2019s degree in Computer Science, 2+ years of Python, FastAPI, and PostgreSQL."
+        )
+        payload = {
+            "job_title": "Senior Backend Engineer",
+            "required_technical_skills": [
+                {
+                    "skill_name": "Python",
+                    "evidence": "2+ years of python, fastapi.",
+                    "is_required": None,
+                    "category": "technical",
+                }
+            ],
+            "preferred_technical_skills": None,
+            "soft_skills": None,
+            "education_requirements": [
+                {
+                    "degree": "Bachelor's degree in Computer Science",
+                    "is_required": None,
+                    "field_of_study": "Computer Science",
+                    "evidence": "bachelor's degree in computer science",
+                }
+            ],
+            "experience_requirements": [
+                {
+                    "years_required": "2+",
+                    "years_preferred": None,
+                    "is_required": True,
+                    "description": "2+ years",
+                    "evidence": "2+ years of Python",
+                }
+            ],
+            "responsibilities": None,
+            "tools_technologies": None,
+            "important_qualifications": None,
+            "missing_information": None,
+        }
+        mock_provider.generate_text.return_value = json.dumps(payload)
+
+        result = analyze_job_description(jd_with_unicode)
+
+        assert result.required_technical_skills[0].skill_name == "Python"
+        assert result.required_technical_skills[0].is_required is True
+        assert result.preferred_technical_skills == []
+        assert result.experience_requirements[0].years_required == 2
+        assert mock_provider.generate_text.call_args.kwargs.get("max_tokens") == 8192

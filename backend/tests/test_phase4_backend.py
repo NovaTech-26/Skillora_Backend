@@ -525,3 +525,102 @@ class TestSecurityAndAIErrorMappingStage8:
             assert rm2.status_code == 200
             saved = client.get(f"/api/roadmap?job_id={job_id}", headers=hdr).json()
             assert len(saved) == 2
+
+    def test_readiness_upload_with_gemini_response_structures(self, isolated_client, tmp_path, monkeypatch):
+        """Exercise /api/analysis/readiness-upload through GeminiProvider with realistic Gemini SDK responses."""
+        from google.genai import types
+        from backend.app.ai.providers.gemini_provider import GeminiProvider
+
+        monkeypatch.setenv("SKILLORA_UPLOAD_ROOT", str(tmp_path / "uploads"))
+        client, _ = isolated_client
+        _, hdr = _register_and_login(client, "gemupload@example.com", "Gemini Upload")
+        job_id = client.get("/api/jobs?q=Backend", headers=hdr).json()[0]["job_id"]
+
+        resume_payload = {
+            "technical_skills": [
+                {"skill_name": "Python", "evidence": "Skills: Python, FastAPI, PostgreSQL", "category": "technical"},
+                {"skill_name": "FastAPI", "evidence": "Skills: Python, FastAPI, PostgreSQL", "category": "technical"},
+                {"skill_name": "PostgreSQL", "evidence": "Skills: Python, FastAPI, PostgreSQL", "category": "technical"},
+            ],
+            "soft_skills": None,
+            "tools_technologies": [{"skill_name": "Docker", "evidence": "Docker", "category": "tool"}],
+            "education": [{"degree": "B.Tech Computer Science", "graduation_year": "May 2025"}],
+            "work_experience": [],
+            "internships": None,
+            "projects": [],
+            "certifications": None,
+            "missing_information": None,
+        }
+        job_payload = {
+            "job_title": "Backend Developer",
+            "required_technical_skills": [
+                {"skill_name": "Python", "evidence": "proficient in python or node.js", "is_required": True, "category": "technical"},
+                {"skill_name": "PostgreSQL", "evidence": "sql, postgresql, and restful api design.", "is_required": True, "category": "technical"},
+            ],
+            "preferred_technical_skills": None,
+            "soft_skills": None,
+            "education_requirements": [],
+            "experience_requirements": [],
+            "responsibilities": [],
+            "tools_technologies": [{"skill_name": "Docker", "evidence": "containerize services using docker.", "is_required": True, "category": "tool"}],
+            "important_qualifications": None,
+            "missing_information": None,
+        }
+
+        def fake_generate_content(*, model, contents, config):
+            payload = resume_payload if "RESUME TEXT:" in contents else job_payload
+            return types.GenerateContentResponse(
+                candidates=[
+                    types.Candidate(
+                        finish_reason=types.FinishReason.STOP,
+                        content=types.Content(
+                            role="model",
+                            parts=[
+                                types.Part(text="Thinking through extraction...", thought=True),
+                                types.Part(text=json.dumps(payload)),
+                            ],
+                        ),
+                    )
+                ]
+            )
+
+        with patch("backend.app.ai.providers.gemini_provider.genai.Client") as mock_genai_cls, \
+             patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_client = MagicMock()
+            mock_client.models.generate_content.side_effect = fake_generate_content
+            mock_genai_cls.return_value = mock_client
+            mock_factory.return_value = GeminiProvider(api_key="test-key", model="gemini-3.8-flash")
+
+            pdf = _make_minimal_pdf(
+                "Jane Doe. Education: B.Tech Computer Science 2025. Skills: Python, FastAPI, PostgreSQL, Docker. Experience: Backend Developer."
+            )
+            resp = client.post(
+                "/api/analysis/readiness-upload",
+                data={"job_id": str(job_id)},
+                files={"file": ("resume.pdf", io.BytesIO(pdf), "application/pdf")},
+                headers=hdr,
+            )
+            assert resp.status_code == 200, resp.text
+            assert resp.json()["match_score"] >= 0
+
+            # Now simulate Gemini exhausting max_output_tokens on thought parts (200 OK with empty text)
+            mock_client.models.generate_content.side_effect = None
+            mock_client.models.generate_content.return_value = types.GenerateContentResponse(
+                candidates=[
+                    types.Candidate(
+                        finish_reason=types.FinishReason.MAX_TOKENS,
+                        content=types.Content(
+                            role="model",
+                            parts=[types.Part(text="Thinking...", thought=True)],
+                        ),
+                    )
+                ]
+            )
+            bad_resp = client.post(
+                "/api/analysis/readiness-upload",
+                data={"job_id": str(job_id)},
+                files={"file": ("resume.pdf", io.BytesIO(pdf), "application/pdf")},
+                headers=hdr,
+            )
+            assert bad_resp.status_code == 502
+            assert bad_resp.json()["detail"] == "AI service returned an invalid response. Please try again."
