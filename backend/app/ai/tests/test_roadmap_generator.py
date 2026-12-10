@@ -310,14 +310,18 @@ class TestGroqRoadmapRoutingAndTruncation:
             ]
         }
 
-        with patch("backend.app.ai.providers.factory.GroqProvider") as mock_groq_cls:
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.factory.GroqProvider") as mock_groq_cls:
             mock_provider = MagicMock()
             mock_provider.generate_text.return_value = json.dumps(valid_payload)
             mock_groq_cls.return_value = mock_provider
 
-            with patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            with patch.object(ai_settings, "ai_provider", "gemini"), \
+                 patch.object(ai_settings, "gemini_api_key", ""), \
+                 patch.object(ai_settings, "groq_api_key", "test-groq-key"):
                 result = generate_learning_roadmap(request)
 
+        mock_gemini_cls.assert_not_called()
         mock_groq_cls.assert_called_once_with(
             api_key="test-groq-key",
             model="openai/gpt-oss-20b",

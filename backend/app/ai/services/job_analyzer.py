@@ -81,7 +81,7 @@ def analyze_job_description(
     if not job_description_text or not job_description_text.strip():
         raise ValueError("Job description text cannot be empty.")
 
-    provider = ProviderFactory.get_provider(provider_override)
+    provider = ProviderFactory.get_resume_analysis_provider(provider_override)
 
     system_prompt = (
         "You are Skillora, an expert Job Description Analyzer. "

@@ -730,3 +730,41 @@ class TestAnalyzeJobDescription:
         assert result.preferred_technical_skills == []
         assert result.experience_requirements[0].years_required == 2
         assert mock_provider.generate_text.call_args.kwargs.get("max_tokens") == 8192
+
+    def test_job_analysis_routes_through_groq_120b_without_gemini(self):
+        """Job analysis must route through Groq openai/gpt-oss-120b even when AI_PROVIDER is gemini and GEMINI_API_KEY is empty."""
+        from ..config import ai_settings
+
+        payload = {
+            "job_title": "Backend Developer",
+            "required_technical_skills": [
+                {"skill_name": "Python", "evidence": "Python", "is_required": True, "category": "technical"}
+            ],
+            "preferred_technical_skills": [],
+            "soft_skills": [],
+            "education_requirements": [],
+            "experience_requirements": [],
+            "responsibilities": [],
+            "tools_technologies": [],
+            "important_qualifications": [],
+            "missing_information": [],
+        }
+
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "ai_provider", "gemini"), \
+             patch.object(ai_settings, "gemini_api_key", ""), \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = json.dumps(payload)
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[mock_choice])
+            mock_groq_cls.return_value = mock_client
+
+            result = analyze_job_description("Backend Developer proficient in Python.")
+
+        mock_gemini_cls.assert_not_called()
+        assert mock_client.chat.completions.create.call_args.kwargs["model"] == "openai/gpt-oss-120b"
+        assert result.job_title == "Backend Developer"
+        assert result.required_technical_skills[0].skill_name == "Python"

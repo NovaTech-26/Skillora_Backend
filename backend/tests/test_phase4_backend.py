@@ -632,3 +632,124 @@ class TestSecurityAndAIErrorMappingStage8:
             )
             assert bad_resp.status_code == 502
             assert bad_resp.json()["detail"] == "AI service returned an invalid response. Please try again."
+
+    def test_resume_analysis_workflow_uses_groq_120b_for_both_calls_and_roadmap_uses_20b(
+        self, isolated_client, tmp_path, monkeypatch
+    ):
+        """Regression test: readiness-upload makes BOTH resume & job calls via Groq 120b (never Gemini), and roadmap uses Groq 20b."""
+        from backend.app.ai.config import ai_settings
+
+        monkeypatch.setenv("SKILLORA_UPLOAD_ROOT", str(tmp_path / "uploads"))
+        client, _ = isolated_client
+        _, hdr = _register_and_login(client, "groqflow@example.com", "Groq Workflow")
+        job_id = client.get("/api/jobs?q=Backend", headers=hdr).json()[0]["job_id"]
+
+        resume_payload = {
+            "technical_skills": [
+                {"skill_name": "Python", "evidence": "Python, FastAPI", "category": "technical"},
+            ],
+            "soft_skills": [],
+            "tools_technologies": [
+                {"skill_name": "Docker", "evidence": "Docker", "category": "tool"},
+            ],
+            "education": [{"degree": "B.Tech Computer Science", "graduation_year": 2025}],
+            "work_experience": [],
+            "internships": [],
+            "projects": [],
+            "certifications": [],
+            "missing_information": [],
+        }
+        job_payload = {
+            "job_title": "Backend Developer",
+            "required_technical_skills": [
+                {"skill_name": "Python", "evidence": "proficient in python or node.js", "is_required": True, "category": "technical"},
+                {"skill_name": "PostgreSQL", "evidence": "sql, postgresql, and restful api design.", "is_required": True, "category": "technical"},
+            ],
+            "preferred_technical_skills": [],
+            "soft_skills": [],
+            "education_requirements": [],
+            "experience_requirements": [],
+            "responsibilities": [],
+            "tools_technologies": [
+                {"skill_name": "Docker", "evidence": "containerize services using docker.", "is_required": True, "category": "tool"},
+            ],
+            "important_qualifications": [],
+            "missing_information": [],
+        }
+        roadmap_payload = {
+            "roadmap_steps": [
+                {
+                    "skill_name": "PostgreSQL",
+                    "step_order": 1,
+                    "learning_objective": "Learn SQL indexing and query optimization",
+                    "estimated_duration_hours": 4.0,
+                    "resources": [
+                        {
+                            "title": "PostgreSQL Docs",
+                            "url": "https://www.postgresql.org/docs/",
+                            "resource_type": "documentation",
+                            "is_free": True,
+                        }
+                    ],
+                    "status": "pending",
+                    "prerequisites": [],
+                }
+            ]
+        }
+
+        recorded_calls: list[dict] = []
+
+        def fake_groq_create(**kwargs):
+            recorded_calls.append(kwargs)
+            user_prompt = kwargs["messages"][-1]["content"]
+            if "RESUME TEXT:" in user_prompt:
+                content = json.dumps(resume_payload)
+            elif "roadmap_steps" in user_prompt:
+                content = json.dumps(roadmap_payload)
+            else:
+                content = json.dumps(job_payload)
+            choice = MagicMock()
+            choice.finish_reason = "stop"
+            choice.message.content = content
+            return MagicMock(choices=[choice])
+
+        pdf = _make_minimal_pdf(
+            "Jane Doe. Education: B.Tech Computer Science 2025. Skills: Python, FastAPI, Docker. Experience: Backend Developer."
+        )
+
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "ai_provider", "gemini"), \
+             patch.object(ai_settings, "gemini_api_key", ""), \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_client.chat.completions.create.side_effect = fake_groq_create
+            mock_groq_cls.return_value = mock_client
+
+            # 1. Full Resume Analysis workflow (resume extraction + job analysis)
+            resp = client.post(
+                "/api/analysis/readiness-upload",
+                data={"job_id": str(job_id)},
+                files={"file": ("resume.pdf", io.BytesIO(pdf), "application/pdf")},
+                headers=hdr,
+            )
+            assert resp.status_code == 200, resp.text
+            assert len(recorded_calls) == 2
+            assert [c["model"] for c in recorded_calls] == [
+                "openai/gpt-oss-120b",
+                "openai/gpt-oss-120b",
+            ]
+            mock_gemini_cls.assert_not_called()
+
+            # 2. Roadmap Generation continues to use openai/gpt-oss-20b
+            resume_id = resp.json()["resume_id"]
+            rm_resp = client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr)
+            assert rm_resp.status_code == 200, rm_resp.text
+            assert len(recorded_calls) == 3
+            assert recorded_calls[2]["model"] == "openai/gpt-oss-20b"
+            mock_gemini_cls.assert_not_called()
+
+            # 3. Interview routing still respects ai_settings.ai_provider (untouched)
+            from backend.app.ai.providers.factory import ProviderFactory
+            ProviderFactory.get_provider()
+            mock_gemini_cls.assert_called_once()
