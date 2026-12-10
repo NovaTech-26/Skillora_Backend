@@ -544,7 +544,8 @@ class TestExtractResumeInformation:
         assert result.work_experience[0].technologies == []
         assert result.work_experience[0].is_internship is False
         assert result.projects[0].technologies == ["Python", "FastAPI"]
-        assert mock_provider.generate_text.call_args.kwargs.get("max_tokens") == 8192
+        from ..services.resume_extractor import RESUME_MAX_TOKENS
+        assert mock_provider.generate_text.call_args.kwargs.get("max_tokens") == RESUME_MAX_TOKENS
 
     def test_truncated_json_still_raises_malformed(self, mock_factory, mock_provider):
         """Truncated JSON must still raise MalformedResponseError."""

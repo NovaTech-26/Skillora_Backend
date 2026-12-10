@@ -82,10 +82,15 @@ def test_provider_factory_groq_explicit():
     with patch("backend.app.ai.providers.factory.ai_settings") as mock_settings:
         mock_settings.groq_api_key = "test_key"
         mock_settings.groq_model = "llama-3.3-70b-versatile"
+        mock_settings.groq_base_url = "https://api.groq.com/openai/v1"
 
         with patch("backend.app.ai.providers.factory.GroqProvider") as mock_groq:
             ProviderFactory.get_provider("groq")
-            mock_groq.assert_called_once_with(api_key="test_key", model="llama-3.3-70b-versatile")
+            mock_groq.assert_called_once_with(
+                api_key="test_key",
+                model="llama-3.3-70b-versatile",
+                base_url="https://api.groq.com/openai/v1",
+            )
 
 def test_provider_factory_openrouter_explicit():
     """Test that factory creates OpenRouter when explicitly requested."""
@@ -245,3 +250,130 @@ def test_gemini_empty_candidates_prompt_feedback_raises_malformed(mock_genai_cli
     provider = GeminiProvider(api_key="fake_gemini_key", model="gemini-3.8-flash")
     with pytest.raises(MalformedResponseError, match="SAFETY"):
         provider.generate_text("Extract")
+
+
+def test_feature_providers_are_independent_groq_configs():
+    """Resume Analysis uses openai/gpt-oss-120b and Roadmap Generation uses openai/gpt-oss-20b independently."""
+    from ..config import ai_settings
+
+    with patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls:
+        with patch.object(ai_settings, "groq_api_key", "env-groq-key"):
+            resume_provider = ProviderFactory.get_resume_analysis_provider()
+            roadmap_provider = ProviderFactory.get_roadmap_generation_provider()
+
+            assert resume_provider.model == "openai/gpt-oss-120b"
+            assert roadmap_provider.model == "openai/gpt-oss-20b"
+            assert resume_provider.base_url == "https://api.groq.com/openai/v1"
+            assert roadmap_provider.base_url == "https://api.groq.com/openai/v1"
+
+            # Changing one model setting must not affect the other
+            with patch.object(ai_settings, "roadmap_generation_model", "custom/roadmap-model"):
+                assert ProviderFactory.get_resume_analysis_provider().model == "openai/gpt-oss-120b"
+                assert ProviderFactory.get_roadmap_generation_provider().model == "custom/roadmap-model"
+
+            with patch.object(ai_settings, "resume_analysis_model", "custom/resume-model"):
+                assert ProviderFactory.get_resume_analysis_provider().model == "custom/resume-model"
+                assert ProviderFactory.get_roadmap_generation_provider().model == "openai/gpt-oss-20b"
+
+        # groq SDK receives normalized root so requests hit /openai/v1/chat/completions once
+        assert mock_groq_cls.call_args_list[0].kwargs["base_url"] == "https://api.groq.com"
+
+
+def test_groq_provider_hits_openai_v1_chat_completions_url():
+    """Verify GroqProvider sends requests to https://api.groq.com/openai/v1/chat/completions without double prefix."""
+    import httpx
+    from groq import Groq
+
+    seen_urls: list[str] = []
+    seen_bodies: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen_urls.append(str(request.url))
+        import json as _json
+        seen_bodies.append(_json.loads(request.content.decode("utf-8")))
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-1",
+                "object": "chat.completion",
+                "created": 1,
+                "model": "openai/gpt-oss-20b",
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {"role": "assistant", "content": '{"roadmap_steps": []}'},
+                        "finish_reason": "stop",
+                    }
+                ],
+            },
+        )
+
+    provider = GroqProvider(
+        api_key="test_key",
+        model="openai/gpt-oss-20b",
+        base_url="https://api.groq.com/openai/v1",
+    )
+    provider.client = Groq(
+        api_key="test_key",
+        base_url="https://api.groq.com",
+        http_client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    out = provider.generate_text(
+        "Generate roadmap",
+        max_tokens=100_000,
+        response_format={"type": "json_object"},
+    )
+    assert out == '{"roadmap_steps": []}'
+    assert seen_urls == ["https://api.groq.com/openai/v1/chat/completions"]
+    assert seen_bodies[0]["max_completion_tokens"] == 65_536
+    assert "max_tokens" not in seen_bodies[0]
+
+
+@patch("backend.app.ai.providers.groq_provider.Groq")
+def test_groq_finish_reason_length_truncated_json_raises_malformed(mock_groq_cls):
+    """finish_reason='length' with truncated or empty JSON must raise MalformedResponseError."""
+    mock_client = MagicMock()
+    mock_groq_cls.return_value = mock_client
+
+    truncated_choice = MagicMock()
+    truncated_choice.finish_reason = "length"
+    truncated_choice.message.content = '{"roadmap_steps": [{"skill_name": "Kuber'
+    mock_client.chat.completions.create.return_value = MagicMock(choices=[truncated_choice])
+
+    provider = GroqProvider(api_key="fake_groq_key", model="openai/gpt-oss-20b")
+    with pytest.raises(MalformedResponseError, match="finish_reason=length"):
+        provider.generate_text("Generate", max_tokens=12288, response_format={"type": "json_object"})
+
+    empty_choice = MagicMock()
+    empty_choice.finish_reason = "length"
+    empty_choice.message.content = "   "
+    mock_client.chat.completions.create.return_value = MagicMock(choices=[empty_choice])
+    with pytest.raises(MalformedResponseError, match="finish_reason=length"):
+        provider.generate_text("Generate", max_tokens=12288, response_format={"type": "json_object"})
+
+    complete_choice = MagicMock()
+    complete_choice.finish_reason = "length"
+    complete_choice.message.content = '{"roadmap_steps": []}'
+    mock_client.chat.completions.create.return_value = MagicMock(choices=[complete_choice])
+    assert provider.generate_text("Generate", max_tokens=12288, response_format={"type": "json_object"}) == '{"roadmap_steps": []}'
+
+
+@patch("backend.app.ai.providers.groq_provider.Groq")
+def test_groq_timeout_and_connection_errors_mapped(mock_groq_cls):
+    """groq.APITimeoutError and APIConnectionError must map to TimeoutError and NetworkError, not ProviderError."""
+    import httpx
+    from groq import APIConnectionError, APITimeoutError
+    from ..exceptions import NetworkError, TimeoutError as AITimeoutError
+
+    mock_client = MagicMock()
+    mock_groq_cls.return_value = mock_client
+    provider = GroqProvider(api_key="fake_groq_key", model="openai/gpt-oss-20b")
+    req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+
+    mock_client.chat.completions.create.side_effect = APITimeoutError(request=req)
+    with pytest.raises(AITimeoutError):
+        provider.generate_text("Hello")
+
+    mock_client.chat.completions.create.side_effect = APIConnectionError(request=req)
+    with pytest.raises(NetworkError):
+        provider.generate_text("Hello")

@@ -7,7 +7,12 @@ import json
 import pytest
 from unittest.mock import patch, MagicMock
 
-from ..services.roadmap_generator import generate_learning_roadmap, _get_curated_resources
+from ..services.roadmap_generator import (
+    generate_learning_roadmap,
+    _get_curated_resources,
+    _roadmap_output_budget,
+)
+from ..exceptions import MalformedResponseError
 from ..schemas.day6_schemas import (
     LearningRoadmapRequest,
     LearningRoadmapResponse,
@@ -266,3 +271,144 @@ class TestRoadmapSchemaValidation:
         )
         assert req.current_skill_level == "intermediate"
         assert req.partially_matched_skills == []
+
+
+class TestGroqRoadmapRoutingAndTruncation:
+    """Tests for Groq openai/gpt-oss-20b routing, token sizing, and malformed/truncated handling."""
+
+    def test_roadmap_routes_to_groq_gpt_oss_20b_with_payload_budget(self):
+        from ..config import GROQ_GPT_OSS_MAX_OUTPUT_TOKENS, ai_settings
+
+        request = LearningRoadmapRequest(
+            missing_skills=["Kubernetes", "GraphQL", "Redis"],
+            partially_matched_skills=["Docker"],
+            job_title="Backend Engineer",
+            current_skill_level="intermediate",
+        )
+        expected_budget = _roadmap_output_budget(request)
+        assert expected_budget != 8192
+        assert 6144 <= expected_budget <= GROQ_GPT_OSS_MAX_OUTPUT_TOKENS
+
+        valid_payload = {
+            "roadmap_steps": [
+                {
+                    "skill_name": "Kubernetes",
+                    "step_order": 1,
+                    "learning_objective": "Learn pods and deployments",
+                    "estimated_duration_hours": 5.0,
+                    "resources": [
+                        {
+                            "title": "Kubernetes Docs",
+                            "url": "https://kubernetes.io/docs/home/",
+                            "resource_type": "documentation",
+                            "is_free": True,
+                        }
+                    ],
+                    "status": "pending",
+                    "prerequisites": ["Docker"],
+                }
+            ]
+        }
+
+        with patch("backend.app.ai.providers.factory.GroqProvider") as mock_groq_cls:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.return_value = json.dumps(valid_payload)
+            mock_groq_cls.return_value = mock_provider
+
+            with patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+                result = generate_learning_roadmap(request)
+
+        mock_groq_cls.assert_called_once_with(
+            api_key="test-groq-key",
+            model="openai/gpt-oss-20b",
+            base_url="https://api.groq.com/openai/v1",
+        )
+        assert mock_provider.generate_text.call_args.kwargs["max_tokens"] == expected_budget
+        assert isinstance(result, LearningRoadmapResponse)
+        assert result.total_skills == 1
+        assert result.total_steps == 1
+        assert result.estimated_total_hours == 5.0
+
+    def test_roadmap_fenced_json_and_retry_recovery(self):
+        request = LearningRoadmapRequest(
+            missing_skills=["Docker"],
+            job_title="DevOps Engineer",
+        )
+        valid_fenced = "```json\n" + json.dumps({
+            "roadmap_steps": [
+                {
+                    "skill_name": "Docker",
+                    "step_order": 1,
+                    "learning_objective": "Containerize a Python service",
+                    "estimated_duration_hours": 3.0,
+                    "resources": [],
+                    "status": "pending",
+                    "prerequisites": [],
+                }
+            ]
+        }) + "\n```"
+
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.side_effect = [
+                MalformedResponseError("Groq JSON output was truncated by max_tokens (finish_reason=length)"),
+                valid_fenced,
+            ]
+            mock_factory.return_value = mock_provider
+
+            result = generate_learning_roadmap(request)
+
+        assert mock_provider.generate_text.call_count == 2
+        assert result.total_steps == 1
+        assert result.roadmap_steps[0].skill_name == "Docker"
+        assert len(result.roadmap_steps[0].resources) > 0
+
+    @pytest.mark.parametrize(
+        "bad_payload",
+        [
+            '{"roadmap_steps": [{"skill_name": "Kubernetes", "learning_objective": "Trunc',
+            "not json at all",
+            "",
+            "[]",
+            "{}",
+            '{"roadmap_steps": "not-a-list"}',
+            '{"roadmap_steps": ["not-a-dict"]}',
+            json.dumps({
+                "roadmap_steps": [
+                    {
+                        "skill_name": "Docker",
+                        "step_order": 0,
+                        "learning_objective": "Invalid step order",
+                        "estimated_duration_hours": 2.0,
+                    }
+                ]
+            }),
+            json.dumps({
+                "roadmap_steps": [
+                    {
+                        "skill_name": "Docker",
+                        "step_order": 1,
+                        "learning_objective": "Invalid resource type",
+                        "estimated_duration_hours": 2.0,
+                        "resources": [
+                            {"title": "Blog", "resource_type": "invalid_type"}
+                        ],
+                    }
+                ]
+            }),
+        ],
+    )
+    def test_truncated_and_malformed_roadmap_responses_raise(self, bad_payload):
+        request = LearningRoadmapRequest(
+            missing_skills=["Docker"],
+            job_title="Backend Engineer",
+        )
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.return_value = bad_payload
+            mock_factory.return_value = mock_provider
+
+            with pytest.raises(MalformedResponseError):
+                generate_learning_roadmap(request)
+
+        assert mock_provider.generate_text.call_count == 2

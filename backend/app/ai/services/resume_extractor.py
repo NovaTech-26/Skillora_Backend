@@ -1,5 +1,6 @@
 import logging
 from typing import Optional
+from ..config import GROQ_GPT_OSS_MAX_OUTPUT_TOKENS
 from ..providers.factory import ProviderFactory
 from ..schemas.ai_schemas import ResumeExtractionRequest, ResumeExtractionResponse
 from ..exceptions import MalformedResponseError
@@ -24,6 +25,15 @@ _RESUME_LIST_FIELDS = (
     "missing_information",
 )
 
+# Resume Analysis runs on Groq openai/gpt-oss-120b (see
+# ProviderFactory.get_resume_analysis_provider). That model supports up to
+# 65,536 output tokens on Groq (131,072-token context), and its reasoning
+# tokens count against the same output budget. A dense 2-page resume JSON
+# is typically 2k-4k visible tokens; 12,288 leaves generous room for
+# reasoning + visible JSON without always requesting the ceiling. The
+# provider clamps to min(requested, 65,536) regardless.
+RESUME_MAX_TOKENS = min(12_288, GROQ_GPT_OSS_MAX_OUTPUT_TOKENS)
+
 def extract_resume_information(
     resume_text: str,
     provider_override: Optional[str] = None
@@ -46,7 +56,7 @@ def extract_resume_information(
     if not resume_text or not resume_text.strip():
         raise ValueError("Resume text cannot be empty.")
 
-    provider = ProviderFactory.get_provider(provider_override)
+    provider = ProviderFactory.get_resume_analysis_provider(provider_override)
 
     system_prompt = (
         "You are Skillora, an expert Resume Information Extractor. "
@@ -84,7 +94,7 @@ RESUME TEXT:
         prompt=prompt,
         system_prompt=system_prompt,
         temperature=0.1,
-        max_tokens=8192,
+        max_tokens=RESUME_MAX_TOKENS,
         response_format={"type": "json_object"}
     )
 

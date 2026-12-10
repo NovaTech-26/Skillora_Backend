@@ -526,6 +526,14 @@ class TestSecurityAndAIErrorMappingStage8:
             saved = client.get(f"/api/roadmap?job_id={job_id}", headers=hdr).json()
             assert len(saved) == 2
 
+            # Truncated JSON from Groq (finish_reason=length) maps to 502 without corrupting saved rows
+            mock_provider.generate_text.side_effect = None
+            mock_provider.generate_text.return_value = '{"roadmap_steps": [{"skill_name": "PostgreSQL", "step_order": 1'
+            bad_rm = client.post(f"/api/roadmap/generate/{resume_id}/{job_id}", headers=hdr)
+            assert bad_rm.status_code == 502
+            assert bad_rm.json()["detail"] == "AI service returned an invalid response. Please try again."
+            assert len(client.get(f"/api/roadmap?job_id={job_id}", headers=hdr).json()) == 2
+
     def test_readiness_upload_with_gemini_response_structures(self, isolated_client, tmp_path, monkeypatch):
         """Exercise /api/analysis/readiness-upload through GeminiProvider with realistic Gemini SDK responses."""
         from google.genai import types
