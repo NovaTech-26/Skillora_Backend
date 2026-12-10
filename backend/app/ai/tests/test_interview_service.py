@@ -583,6 +583,215 @@ class TestInterviewScoringConsistency:
         assert "Keyword stuffing" in prompt
 
 
+class TestInterviewGroqRoutingAndErrors:
+    """Tests proving Interview Practice uses Groq openai/gpt-oss-120b (never Gemini) and handles errors."""
+
+    def test_generate_questions_uses_groq_120b_without_gemini(self):
+        from ..config import ai_settings
+
+        payload = {
+            "questions": [
+                {
+                    "question_id": 1,
+                    "question": "How do you optimize PostgreSQL indexes?",
+                    "category": "Technical",
+                    "difficulty": "Medium",
+                    "expected_answer_points": ["EXPLAIN ANALYZE", "Composite index"],
+                    "skill_tags": ["PostgreSQL"],
+                    "follow_up_hints": ["Index selectivity"],
+                }
+            ]
+        }
+        req = InterviewQuestionsRequest(
+            job_title="Backend Engineer",
+            job_description="Build Python and PostgreSQL APIs.",
+            candidate_skills=["Python"],
+            missing_skills=["PostgreSQL"],
+            num_questions=1,
+        )
+
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "ai_provider", "gemini"), \
+             patch.object(ai_settings, "gemini_api_key", ""), \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = json.dumps(payload)
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[mock_choice])
+            mock_groq_cls.return_value = mock_client
+
+            res = generate_interview_questions(req)
+
+        mock_gemini_cls.assert_not_called()
+        create_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert create_kwargs["model"] == "openai/gpt-oss-120b"
+        assert create_kwargs["max_completion_tokens"] >= 6144
+        assert res.total_questions == 1
+        assert res.questions[0].question_id == 1
+
+    def test_evaluate_answer_uses_groq_120b_without_gemini(self):
+        from ..config import ai_settings
+
+        payload = {
+            "rubric": {
+                "technical_accuracy": 90.0,
+                "concept_coverage": 100.0,
+                "depth_and_tradeoffs": 80.0,
+                "clarity_and_structure": 90.0,
+            },
+            "concept_assessments": [
+                {"concept": "EXPLAIN ANALYZE", "status": "covered", "evidence": "Used EXPLAIN ANALYZE"},
+            ],
+            "score": 92.0,
+            "feedback": "Solid explanation.",
+            "strengths": ["Clear indexing approach"],
+            "missing_concepts": [],
+            "improvement_suggestions": ["Mention partial indexes"],
+        }
+        req = InterviewEvaluationRequest(
+            question="How do you optimize slow SQL queries?",
+            candidate_answer="I run EXPLAIN ANALYZE and create appropriate composite indexes.",
+            job_title="Backend Engineer",
+            expected_answer_points=["EXPLAIN ANALYZE"],
+            category="Technical",
+        )
+
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "ai_provider", "gemini"), \
+             patch.object(ai_settings, "gemini_api_key", ""), \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_choice = MagicMock()
+            mock_choice.finish_reason = "stop"
+            mock_choice.message.content = json.dumps(payload)
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[mock_choice])
+            mock_groq_cls.return_value = mock_client
+
+            res = evaluate_interview_answer(req)
+
+        mock_gemini_cls.assert_not_called()
+        create_kwargs = mock_client.chat.completions.create.call_args.kwargs
+        assert create_kwargs["model"] == "openai/gpt-oss-120b"
+        assert create_kwargs["temperature"] == 0.0
+        assert create_kwargs["max_completion_tokens"] >= 6144
+        assert res.score == 92.0
+        assert res.rubric_breakdown is not None
+
+    @pytest.mark.parametrize(
+        "bad_payload",
+        [
+            '{"questions": [{"question_id": 1, "question": "Truncated',
+            "not json",
+            "",
+            "[]",
+            "{}",
+            '{"questions": "not-a-list"}',
+            '{"questions": ["not-a-dict"]}',
+            json.dumps({"questions": [{"question_id": 1, "question": "Q", "category": "InvalidCat"}]}),
+        ],
+    )
+    def test_generate_questions_malformed_and_truncated_raise(self, bad_payload):
+        from ..exceptions import MalformedResponseError
+
+        req = InterviewQuestionsRequest(
+            job_title="Backend Engineer",
+            job_description="Build APIs.",
+            num_questions=1,
+        )
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.return_value = bad_payload
+            mock_factory.return_value = mock_provider
+
+            with pytest.raises(MalformedResponseError):
+                generate_interview_questions(req)
+
+    @pytest.mark.parametrize(
+        "bad_payload",
+        [
+            '{"score": 80, "feedback": "Trunc',
+            "not json",
+            "",
+            "[]",
+            "{}",
+            json.dumps({"score": 80, "feedback": "ok", "strengths": "not-a-list"}),
+        ],
+    )
+    def test_evaluate_answer_malformed_and_truncated_raise(self, bad_payload):
+        from ..exceptions import MalformedResponseError
+
+        req = InterviewEvaluationRequest(
+            question="Explain indexes",
+            candidate_answer="B-tree indexes speed up lookups.",
+            job_title="Backend Engineer",
+        )
+        with patch("backend.app.ai.providers.factory.ProviderFactory.get_provider") as mock_factory:
+            mock_provider = MagicMock()
+            mock_provider.generate_text.return_value = bad_payload
+            mock_factory.return_value = mock_provider
+
+            with pytest.raises(MalformedResponseError):
+                evaluate_interview_answer(req)
+
+    def test_groq_truncated_rate_limit_and_timeout_errors_propagate(self):
+        import httpx
+        from groq import APITimeoutError, RateLimitError as GroqRateLimitError
+        from ..config import ai_settings
+        from ..exceptions import MalformedResponseError, RateLimitError, TimeoutError as AITimeoutError
+
+        q_req = InterviewQuestionsRequest(
+            job_title="Backend Engineer",
+            job_description="Build APIs.",
+            num_questions=1,
+        )
+        e_req = InterviewEvaluationRequest(
+            question="Explain indexes",
+            candidate_answer="B-tree indexes speed up lookups.",
+            job_title="Backend Engineer",
+        )
+        http_req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+
+        with patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_groq_cls.return_value = mock_client
+
+            # finish_reason="length" with truncated JSON -> MalformedResponseError
+            trunc_choice = MagicMock()
+            trunc_choice.finish_reason = "length"
+            trunc_choice.message.content = '{"questions": [{"question_id": 1'
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[trunc_choice])
+            with pytest.raises(MalformedResponseError, match="finish_reason=length"):
+                generate_interview_questions(q_req)
+
+            trunc_eval = MagicMock()
+            trunc_eval.finish_reason = "length"
+            trunc_eval.message.content = '{"score": 8'
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[trunc_eval])
+            with pytest.raises(MalformedResponseError, match="finish_reason=length"):
+                evaluate_interview_answer(e_req)
+
+            # RateLimitError from Groq -> RateLimitError
+            rate_resp = httpx.Response(429, request=http_req)
+            mock_client.chat.completions.create.side_effect = GroqRateLimitError(
+                "rate limit", response=rate_resp, body=None
+            )
+            with pytest.raises(RateLimitError):
+                generate_interview_questions(q_req)
+            with pytest.raises(RateLimitError):
+                evaluate_interview_answer(e_req)
+
+            # APITimeoutError from Groq -> TimeoutError
+            mock_client.chat.completions.create.side_effect = APITimeoutError(request=http_req)
+            with pytest.raises(AITimeoutError):
+                generate_interview_questions(q_req)
+            with pytest.raises(AITimeoutError):
+                evaluate_interview_answer(e_req)
+
+
 @pytest.mark.skipif(
     os.getenv("RUN_REAL_AI_TESTS") != "1",
     reason="Live AI API consistency test; set RUN_REAL_AI_TESTS=1 to execute against configured provider.",

@@ -78,3 +78,15 @@ class ProviderFactory:
             provider_name=provider_name,
             model_override=model_override,
         )
+
+    @staticmethod
+    def get_interview_provider(
+        provider_name: Optional[str] = None,
+        model_override: Optional[str] = None,
+    ) -> BaseProvider:
+        """Provider for Interview Practice (Groq openai/gpt-oss-120b by default)."""
+        return ProviderFactory._get_feature_groq_provider(
+            default_model=ai_settings.interview_practice_model,
+            provider_name=provider_name,
+            model_override=model_override,
+        )

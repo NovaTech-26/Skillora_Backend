@@ -753,3 +753,137 @@ class TestSecurityAndAIErrorMappingStage8:
             from backend.app.ai.providers.factory import ProviderFactory
             ProviderFactory.get_provider()
             mock_gemini_cls.assert_called_once()
+
+    def test_interview_endpoints_use_groq_120b_without_gemini_and_map_errors(
+        self, isolated_client
+    ):
+        """Interview questions and answer evaluation endpoints route through Groq 120b without Gemini and map errors safely."""
+        from backend.app.ai.config import ai_settings
+
+        client, _ = isolated_client
+        _, hdr = _register_and_login(client, "intgroq@example.com", "Interview Groq")
+        job_id = client.get("/api/jobs?q=Backend", headers=hdr).json()[0]["job_id"]
+
+        questions_payload = {
+            "questions": [
+                {
+                    "question_id": 1,
+                    "question": "How do you optimize slow PostgreSQL queries?",
+                    "category": "Technical",
+                    "difficulty": "Medium",
+                    "expected_answer_points": ["EXPLAIN ANALYZE", "Indexes"],
+                    "skill_tags": ["PostgreSQL"],
+                    "follow_up_hints": ["Index selectivity"],
+                }
+            ]
+        }
+        eval_payload = {
+            "rubric": {
+                "technical_accuracy": 90.0,
+                "concept_coverage": 100.0,
+                "depth_and_tradeoffs": 80.0,
+                "clarity_and_structure": 90.0,
+            },
+            "concept_assessments": [
+                {"concept": "EXPLAIN ANALYZE", "status": "covered", "evidence": "Mentioned EXPLAIN ANALYZE"},
+                {"concept": "Indexes", "status": "covered", "evidence": "Mentioned indexes"},
+            ],
+            "score": 92.0,
+            "feedback": "Clear explanation.",
+            "strengths": ["Practical SQL tuning"],
+            "missing_concepts": [],
+            "improvement_suggestions": ["Mention composite index order"],
+        }
+
+        job_payload = {
+            "job_title": "Backend Developer",
+            "required_technical_skills": [
+                {"skill_name": "Python", "evidence": "proficient in python or node.js", "is_required": True, "category": "technical"},
+            ],
+            "preferred_technical_skills": [],
+            "soft_skills": [],
+            "education_requirements": [],
+            "experience_requirements": [],
+            "responsibilities": [],
+            "tools_technologies": [],
+            "important_qualifications": [],
+            "missing_information": [],
+        }
+
+        recorded_models: list[str] = []
+
+        def fake_groq_create(**kwargs):
+            recorded_models.append(kwargs["model"])
+            user_prompt = kwargs["messages"][-1]["content"]
+            if "JOB DESCRIPTION TEXT:" in user_prompt:
+                content = json.dumps(job_payload)
+            elif "interview questions" in user_prompt:
+                content = json.dumps(questions_payload)
+            else:
+                content = json.dumps(eval_payload)
+            choice = MagicMock()
+            choice.finish_reason = "stop"
+            choice.message.content = content
+            return MagicMock(choices=[choice])
+
+        with patch("backend.app.ai.providers.factory.GeminiProvider") as mock_gemini_cls, \
+             patch("backend.app.ai.providers.groq_provider.Groq") as mock_groq_cls, \
+             patch.object(ai_settings, "ai_provider", "gemini"), \
+             patch.object(ai_settings, "gemini_api_key", ""), \
+             patch.object(ai_settings, "groq_api_key", "test-groq-key"):
+            mock_client = MagicMock()
+            mock_client.chat.completions.create.side_effect = fake_groq_create
+            mock_groq_cls.return_value = mock_client
+
+            q_resp = client.post(
+                "/api/interview/questions",
+                json={"job_id": job_id, "num_questions": 1},
+                headers=hdr,
+            )
+            assert q_resp.status_code == 200, q_resp.text
+            first_q = q_resp.json()["questions"][0]
+
+            a_resp = client.post(
+                "/api/interview/answer",
+                json={
+                    "interview_id": first_q["interview_id"],
+                    "job_id": job_id,
+                    "question": first_q["question"],
+                    "answer": "I run EXPLAIN ANALYZE and add B-tree indexes.",
+                    "expected_points": first_q["expected_points"],
+                },
+                headers=hdr,
+            )
+            assert a_resp.status_code == 200, a_resp.text
+            assert a_resp.json()["score"] == 92.0
+            assert recorded_models == ["openai/gpt-oss-120b", "openai/gpt-oss-120b", "openai/gpt-oss-120b"]
+            mock_gemini_cls.assert_not_called()
+
+            # Error mappings through endpoints: RateLimitError -> 429, TimeoutError -> 504, MalformedResponseError -> 502
+            import httpx
+            from groq import APITimeoutError, RateLimitError as GroqRateLimitError
+
+            http_req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
+            mock_client.chat.completions.create.side_effect = GroqRateLimitError(
+                "rate limit", response=httpx.Response(429, request=http_req), body=None
+            )
+            assert client.post("/api/interview/questions", json={"job_id": job_id, "num_questions": 1}, headers=hdr).status_code == 429
+
+            mock_client.chat.completions.create.side_effect = APITimeoutError(request=http_req)
+            assert client.post(
+                "/api/interview/answer",
+                json={"interview_id": first_q["interview_id"], "job_id": job_id, "question": first_q["question"], "answer": "Test"},
+                headers=hdr,
+            ).status_code == 504
+
+            mock_client.chat.completions.create.side_effect = None
+            bad_choice = MagicMock()
+            bad_choice.finish_reason = "length"
+            bad_choice.message.content = '{"score": 5'
+            mock_client.chat.completions.create.return_value = MagicMock(choices=[bad_choice])
+            assert client.post(
+                "/api/interview/answer",
+                json={"interview_id": first_q["interview_id"], "job_id": job_id, "question": first_q["question"], "answer": "Test"},
+                headers=hdr,
+            ).status_code == 502
+            mock_gemini_cls.assert_not_called()

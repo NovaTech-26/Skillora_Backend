@@ -4,9 +4,9 @@ Generates job-specific interview questions and evaluates candidate answers
 using the cloud provider interface. No local LLM or Ollama.
 """
 
-import json
 from typing import List, Optional, Dict, Any, Tuple
 
+from ..config import GROQ_GPT_OSS_MAX_OUTPUT_TOKENS
 from ..providers.factory import ProviderFactory
 from ..schemas.day6_schemas import (
     InterviewQuestionsRequest,
@@ -18,6 +18,15 @@ from ..schemas.day6_schemas import (
     InterviewRubricBreakdown,
 )
 from ..exceptions import MalformedResponseError
+from .json_utils import parse_json_object
+
+
+INTERVIEW_EVALUATION_MAX_TOKENS = min(6144, GROQ_GPT_OSS_MAX_OUTPUT_TOKENS)
+
+
+def _interview_questions_output_budget(num_questions: int) -> int:
+    """Size output budget for interview questions including reasoning tokens."""
+    return min(max(6144, num_questions * 400 * 2), GROQ_GPT_OSS_MAX_OUTPUT_TOKENS)
 
 
 # Consistent weighted rubric used for deterministic Python score computation
@@ -175,7 +184,7 @@ def generate_interview_questions(request: InterviewQuestionsRequest) -> Intervie
     Returns:
         InterviewQuestionsResponse with generated questions and metadata.
     """
-    provider = ProviderFactory.get_provider(request.provider_override)
+    provider = ProviderFactory.get_interview_provider(request.provider_override)
 
     system_prompt = (
         "You are Skillora Interview Question Generator. "
@@ -189,30 +198,33 @@ def generate_interview_questions(request: InterviewQuestionsRequest) -> Intervie
         prompt=prompt,
         system_prompt=system_prompt,
         temperature=0.3,
+        max_tokens=_interview_questions_output_budget(request.num_questions),
         response_format={"type": "json_object"}
     )
 
-    try:
-        cleaned = raw_response.strip()
-        if cleaned.startswith("```json"):
-            cleaned = cleaned[7:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
-        data = json.loads(cleaned.strip())
-    except Exception as e:
-        raise MalformedResponseError(f"Failed to parse interview questions JSON: {e}. Raw: {raw_response[:500]}")
+    data = parse_json_object(raw_response, "interview questions")
+    raw_questions = data.get("questions")
+    if not isinstance(raw_questions, list):
+        raise MalformedResponseError("Interview questions response must contain a 'questions' list.")
 
     questions: List[InterviewQuestion] = []
-    for i, q_data in enumerate(data.get("questions", [])):
-        question = InterviewQuestion(
-            question_id=int(q_data.get("question_id", i + 1)),
-            question=q_data.get("question", "Describe your experience with this topic."),
-            category=q_data.get("category", "Technical"),
-            difficulty=q_data.get("difficulty", "Medium"),
-            expected_answer_points=q_data.get("expected_answer_points", []),
-            skill_tags=q_data.get("skill_tags", []),
-            follow_up_hints=q_data.get("follow_up_hints", []),
-        )
+    for i, q_data in enumerate(raw_questions):
+        if not isinstance(q_data, dict):
+            raise MalformedResponseError(f"Interview question {i + 1} must be a JSON object.")
+        try:
+            question = InterviewQuestion(
+                question_id=int(q_data.get("question_id", i + 1)),
+                question=q_data.get("question", "Describe your experience with this topic."),
+                category=q_data.get("category", "Technical"),
+                difficulty=q_data.get("difficulty", "Medium"),
+                expected_answer_points=q_data.get("expected_answer_points", []),
+                skill_tags=q_data.get("skill_tags", []),
+                follow_up_hints=q_data.get("follow_up_hints", []),
+            )
+        except (TypeError, ValueError) as exc:
+            raise MalformedResponseError(
+                f"Interview question {i + 1} failed schema validation: {exc}"
+            ) from exc
         questions.append(question)
 
     categories_covered = list(set(q.category for q in questions))
@@ -361,7 +373,7 @@ def evaluate_interview_answer(request: InterviewEvaluationRequest) -> InterviewE
             ],
         )
 
-    provider = ProviderFactory.get_provider(request.provider_override)
+    provider = ProviderFactory.get_interview_provider(request.provider_override)
 
     system_prompt = (
         "You are Skillora Interview Evaluator. "
@@ -376,29 +388,27 @@ def evaluate_interview_answer(request: InterviewEvaluationRequest) -> InterviewE
         prompt=prompt,
         system_prompt=system_prompt,
         temperature=0.0,
+        max_tokens=INTERVIEW_EVALUATION_MAX_TOKENS,
         response_format={"type": "json_object"}
     )
 
+    data = parse_json_object(raw_response, "interview evaluation")
+    if "score" not in data and "rubric" not in data:
+        raise MalformedResponseError("Interview evaluation response must contain 'score' or 'rubric'.")
+
     try:
-        cleaned = raw_response.strip()
-        if cleaned.startswith("```json"):
-            cleaned = cleaned[7:]
-        elif cleaned.startswith("```"):
-            cleaned = cleaned[3:]
-        if cleaned.endswith("```"):
-            cleaned = cleaned[:-3]
-        data = json.loads(cleaned.strip())
-    except Exception as e:
-        raise MalformedResponseError(f"Failed to parse interview evaluation JSON: {e}. Raw: {raw_response[:500]}")
+        score, breakdown, assessments = _compute_rubric_result(data, request.expected_answer_points)
 
-    score, breakdown, assessments = _compute_rubric_result(data, request.expected_answer_points)
-
-    return InterviewEvaluationResponse(
-        score=score,
-        feedback=data.get("feedback", "No feedback provided."),
-        strengths=data.get("strengths", []),
-        missing_concepts=data.get("missing_concepts", []),
-        improvement_suggestions=data.get("improvement_suggestions", []),
-        rubric_breakdown=breakdown,
-        concept_assessments=assessments,
-    )
+        return InterviewEvaluationResponse(
+            score=score,
+            feedback=data.get("feedback", "No feedback provided."),
+            strengths=data.get("strengths", []),
+            missing_concepts=data.get("missing_concepts", []),
+            improvement_suggestions=data.get("improvement_suggestions", []),
+            rubric_breakdown=breakdown,
+            concept_assessments=assessments,
+        )
+    except (TypeError, ValueError) as exc:
+        raise MalformedResponseError(
+            f"Interview evaluation response failed schema validation: {exc}"
+        ) from exc

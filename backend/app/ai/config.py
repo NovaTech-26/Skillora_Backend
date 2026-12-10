@@ -25,10 +25,15 @@ GROQ_GPT_OSS_MAX_OUTPUT_TOKENS = 65_536
 
 RESUME_ANALYSIS_MODEL = "openai/gpt-oss-120b"
 ROADMAP_GENERATION_MODEL = "openai/gpt-oss-20b"
+INTERVIEW_PRACTICE_MODEL = "openai/gpt-oss-120b"
 
 # Reasoning models (gpt-oss-*) must use max_completion_tokens rather than
 # max_tokens on Groq; the Groq SDK accepts both, max_completion_tokens wins.
-GROQ_COMPLETION_TOKEN_MODELS = (RESUME_ANALYSIS_MODEL, ROADMAP_GENERATION_MODEL)
+GROQ_COMPLETION_TOKEN_MODELS = (
+    RESUME_ANALYSIS_MODEL,
+    ROADMAP_GENERATION_MODEL,
+    INTERVIEW_PRACTICE_MODEL,
+)
 
 
 class AISettings(BaseSettings):
@@ -45,6 +50,7 @@ class AISettings(BaseSettings):
     # Per-feature Groq models (independent configurations).
     resume_analysis_model: str = RESUME_ANALYSIS_MODEL
     roadmap_generation_model: str = ROADMAP_GENERATION_MODEL
+    interview_practice_model: str = INTERVIEW_PRACTICE_MODEL
 
     gemini_model: str = "gemini-3.8-flash"
     openrouter_model: str = "anthropic/claude-3.5-sonnet"
